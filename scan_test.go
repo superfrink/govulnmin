@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -231,5 +232,65 @@ func TestScanVulnsExternalMissingBinary(t *testing.T) {
 		t.Fatal("expected an error for a missing binary")
 	} else if !strings.Contains(err.Error(), "govulncheck") {
 		t.Errorf("error = %v, want it to name govulncheck", err)
+	}
+}
+
+// The built-in scanner is what runs by default, and a module it cannot load
+// has to come back as an error, not as a clean scan.
+func TestEmbeddedScanFailureIsAnError(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the real scanner")
+	}
+	r := &runner{dir: t.TempDir()} // no go.mod here
+	if _, err := scanVulns(r, "", []string{"./..."}); err == nil {
+		t.Fatal("expected an error from a directory with no go.mod")
+	} else if !strings.Contains(err.Error(), "govulncheck failed") {
+		t.Errorf("error = %v, want it to name govulncheck", err)
+	}
+}
+
+// In text mode govulncheck exits 3 when it finds something, so an external
+// scanner doing that is a completed scan, not a crash.
+func TestScanVulnsExternalToleratesExitThree(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs /bin/sh")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "scan.json"), []byte(dirtyScan), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "govulncheck")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat "+filepath.Join(dir, "scan.json")+"\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := scanVulns(&runner{dir: dir}, bin, []string{"./..."})
+	if err != nil {
+		t.Fatalf("exit 3 was treated as a failure: %v", err)
+	}
+	if len(s.findings) != 1 {
+		t.Errorf("got %d findings, want 1", len(s.findings))
+	}
+}
+
+// Any other failure has to be an error, with the scanner's own message: it is
+// the only clue about what went wrong.
+func TestScanVulnsExternalReportsFailure(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs /bin/sh")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "govulncheck")
+	script := "#!/bin/sh\necho 'no go.mod file' >&2\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := scanVulns(&runner{dir: dir}, bin, []string{"./..."})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if !strings.Contains(err.Error(), "no go.mod file") {
+		t.Errorf("error = %v, want the scanner's own message", err)
 	}
 }

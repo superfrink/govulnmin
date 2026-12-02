@@ -1,0 +1,473 @@
+package main
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// events builds the range event list for one affected range.
+func events(pairs ...string) []map[string]string {
+	var out []map[string]string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, map[string]string{pairs[i]: pairs[i+1]})
+	}
+	return out
+}
+
+// ranged builds one OSV entry for pkg with one affected range per event list.
+func ranged(id, pkg string, ranges ...[]map[string]string) *osvEntry {
+	a := osvAffect{}
+	a.Package.Name = pkg
+	a.Package.Ecosystem = "Go"
+	for _, ev := range ranges {
+		a.Ranges = append(a.Ranges, struct {
+			Type   string              `json:"type"`
+			Events []map[string]string `json:"events"`
+		}{Type: "SEMVER", Events: ev})
+	}
+	return &osvEntry{ID: id, Affected: []osvAffect{a}}
+}
+
+// calledFinding is a finding with a full call path for pkg at ver.
+func calledFinding(id, pkg, ver, fn string) finding {
+	return finding{
+		OSV:   id,
+		Trace: []frame{{Module: pkg, Version: ver, Package: pkg, Function: fn}},
+	}
+}
+
+// One bump per module has to clear every advisory for it, so the plan must
+// take the highest of the per-advisory minimums, not the first or the lowest.
+func TestBuildPlanTakesHighestFixPerModule(t *testing.T) {
+	s := &scan{
+		entries: map[string]*osvEntry{},
+		findings: []finding{
+			calledFinding("GO-TEST-0010", "example.com/dep", "v0.1.0", "A"),
+			calledFinding("GO-TEST-0011", "example.com/dep", "v0.1.0", "B"),
+		},
+	}
+	s.entries["GO-TEST-0010"] = advisory("GO-TEST-0010", "example.com/dep", "0", "0.4.0")
+	s.entries["GO-TEST-0011"] = advisory("GO-TEST-0011", "example.com/dep", "0", "0.6.0")
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := buildPlan(s, b, true)
+	if len(p.modules) != 1 {
+		t.Fatalf("got %d module changes, want 1: %+v", len(p.modules), p.modules)
+	}
+	m := p.modules[0]
+	if m.to != "v0.6.0" {
+		t.Errorf("to = %s, want v0.6.0 (the higher of the two fixes)", m.to)
+	}
+	if got := strings.Join(m.osvs, ","); got != "GO-TEST-0010,GO-TEST-0011" {
+		t.Errorf("osvs = %s, want both advisories, sorted and without duplicates", got)
+	}
+	if p.findings != 2 || p.called != 2 {
+		t.Errorf("findings/called = %d/%d, want 2/2", p.findings, p.called)
+	}
+}
+
+// govulncheck reports an advisory once per call path. It is still one
+// advisory: it must not be counted, printed or listed twice.
+func TestBuildPlanCountsAnAdvisoryOnce(t *testing.T) {
+	s := &scan{
+		entries: map[string]*osvEntry{},
+		findings: []finding{
+			calledFinding("GO-TEST-0012", "example.com/dep", "v0.1.0", "A"),
+			calledFinding("GO-TEST-0012", "example.com/dep", "v0.1.0", "B"),
+		},
+	}
+	s.entries["GO-TEST-0012"] = advisory("GO-TEST-0012", "example.com/dep", "0", "0.4.0")
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := buildPlan(s, b, true)
+	if p.findings != 1 || p.called != 1 {
+		t.Errorf("findings/called = %d/%d, want 1/1", p.findings, p.called)
+	}
+	if len(p.modules) != 1 || len(p.modules[0].osvs) != 1 {
+		t.Errorf("got %+v, want one change naming the advisory once", p.modules)
+	}
+}
+
+// The "N skipped" count is a count of advisories, so the same advisory
+// reached by two call paths must still say 1.
+func TestBuildPlanSkipsCountDistinctAdvisories(t *testing.T) {
+	s := &scan{
+		entries: map[string]*osvEntry{},
+		findings: []finding{
+			{OSV: "GO-TEST-0013", Trace: []frame{{Package: "example.com/dep"}}},
+			{OSV: "GO-TEST-0013", Trace: []frame{{Package: "example.com/dep/language"}}},
+			{OSV: "GO-TEST-0014", Trace: []frame{{Package: "example.com/dep"}}},
+		},
+	}
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := buildPlan(s, b, false)
+	if p.skipped != 2 {
+		t.Errorf("skipped = %d, want 2 distinct advisories", p.skipped)
+	}
+	if p.findings != 0 || !p.empty() {
+		t.Errorf("got findings=%d plan=%+v, want nothing planned", p.findings, p)
+	}
+	if len(buildPlan(s, b, true).modules) != 0 {
+		t.Error("planned a bump for advisories with no fixed version")
+	}
+}
+
+// The plan is printed, and acted on, in a stable order: a map is not.
+func TestBuildPlanOrdersModules(t *testing.T) {
+	s := &scan{entries: map[string]*osvEntry{}}
+	for _, mod := range []string{"z.example/dep", "a.example/dep", "m.example/dep"} {
+		s.findings = append(s.findings, calledFinding("GO-"+mod, mod, "v1.0.0", "F"))
+		s.entries["GO-"+mod] = advisory("GO-"+mod, mod, "0", "1.0.1")
+	}
+	b := testBuild()
+	b.modules["z.example/dep"] = "v1.0.0"
+	b.modules["a.example/dep"] = "v1.0.0"
+	b.modules["m.example/dep"] = "v1.0.0"
+
+	p := buildPlan(s, b, true)
+	var got []string
+	for _, m := range p.modules {
+		got = append(got, m.module)
+	}
+	if want := "a.example/dep,m.example/dep,z.example/dep"; strings.Join(got, ",") != want {
+		t.Errorf("order = %v, want %s", got, want)
+	}
+}
+
+// An advisory whose OSV record is missing from the stream cannot be reasoned
+// about, so it is reported rather than silently dropped.
+func TestBuildPlanNotesAdvisoryWithNoRecord(t *testing.T) {
+	s := &scan{
+		entries:  map[string]*osvEntry{},
+		findings: []finding{calledFinding("GO-TEST-0015", "example.com/dep", "v0.1.0", "A")},
+	}
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := buildPlan(s, b, true)
+	if !p.empty() {
+		t.Errorf("planned something without an advisory record: %+v", p)
+	}
+	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "no fixed version applies") {
+		t.Errorf("notes = %v, want a no-fixed-version note", p.notes)
+	}
+}
+
+// Picking which module a finding belongs to decides which line gets bumped.
+func TestAffectedModule(t *testing.T) {
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+	b.modules["stdlib"] = ""
+
+	cases := []struct {
+		name    string
+		f       finding
+		entry   *osvEntry
+		mod     string
+		version string
+	}{
+		{
+			name:    "stdlib finding names the module in the trace",
+			f:       finding{Trace: []frame{{Module: "stdlib", Package: "net/http"}}},
+			entry:   ranged("GO-X", "stdlib", events("introduced", "0", "fixed", "1.26.1")),
+			mod:     "stdlib",
+			version: "go1.25.0",
+		},
+		{
+			name:    "module in the build list uses the build list version",
+			f:       finding{Trace: []frame{{Module: "example.com/dep", Version: "v0.0.9"}}},
+			entry:   ranged("GO-X", "example.com/dep", events("introduced", "0", "fixed", "0.2.0")),
+			mod:     "example.com/dep",
+			version: "v0.1.0",
+		},
+		{
+			name:    "module missing from the build list falls back to the trace",
+			f:       finding{Trace: []frame{{Module: "example.com/other", Version: "v1.2.3"}}},
+			entry:   ranged("GO-X", "example.com/other", events("introduced", "0", "fixed", "1.2.4")),
+			mod:     "example.com/other",
+			version: "v1.2.3",
+		},
+		{
+			name:    "no trace: the advisory names the standard library",
+			f:       finding{},
+			entry:   ranged("GO-X", "stdlib", events("introduced", "0", "fixed", "1.26.1")),
+			mod:     "stdlib",
+			version: "go1.25.0",
+		},
+		{
+			name:    "no trace: the advisory names a module in the build list",
+			f:       finding{},
+			entry:   ranged("GO-X", "example.com/dep", events("introduced", "0", "fixed", "0.2.0")),
+			mod:     "example.com/dep",
+			version: "v0.1.0",
+		},
+		{
+			name:    "no trace: the advisory names a module we do not build",
+			f:       finding{},
+			entry:   ranged("GO-X", "example.com/elsewhere", events("introduced", "0", "fixed", "1.0.1")),
+			mod:     "",
+			version: "",
+		},
+	}
+	for _, c := range cases {
+		mod, version := b.affectedModule(c.f, c.entry)
+		if mod != c.mod || version != c.version {
+			t.Errorf("%s: got (%q, %q), want (%q, %q)", c.name, mod, version, c.mod, c.version)
+		}
+	}
+}
+
+// where() is what the user sees for a finding that survived a fix, so each
+// trace shape has to read sensibly.
+func TestFindingWhere(t *testing.T) {
+	cases := []struct {
+		f    finding
+		want string
+	}{
+		{finding{}, "module level"},
+		{finding{Trace: []frame{{Package: "net/http"}}}, "net/http"},
+		{finding{Trace: []frame{{Package: "net/http", Function: "Serve"}}}, "net/http.Serve"},
+	}
+	for _, c := range cases {
+		if got := c.f.where(); got != c.want {
+			t.Errorf("where() = %q, want %q", got, c.want)
+		}
+	}
+}
+
+// A range that starts above the version in use says nothing about it, and a
+// last_affected event ends a range without giving a fix. Reading either as a
+// fix would plan a bump that cannot clear the finding.
+func TestNextFixedIgnoresInactiveAndOpenRanges(t *testing.T) {
+	// The fix range starts after the current version.
+	e := ranged("GO-X", "example.com/dep",
+		events("introduced", "1.0.0", "fixed", "1.1.0"))
+	cur, _ := parseVersion("v0.9.0")
+	if got, ok := nextFixed(e, "example.com/dep", cur); ok {
+		t.Errorf("got %v, want no fix: the range starts at 1.0.0", got)
+	}
+
+	// A range that ends with last_affected has no fix at all.
+	e = ranged("GO-X", "example.com/dep",
+		events("introduced", "0", "last_affected", "0.5.0"))
+	cur, _ = parseVersion("v0.3.0")
+	if got, ok := nextFixed(e, "example.com/dep", cur); ok {
+		t.Errorf("got %v, want no fix: last_affected gives no version to move to", got)
+	}
+}
+
+// A later range in the same advisory must not be read for an earlier one.
+func TestNextFixedPerReleaseBranch(t *testing.T) {
+	e := ranged("GO-X", "example.com/dep",
+		events("introduced", "0", "fixed", "0.4.0"),
+		events("introduced", "0.5.0", "fixed", "0.6.0"))
+
+	cur, _ := parseVersion("v0.3.0")
+	if got, ok := nextFixed(e, "example.com/dep", cur); !ok || got.String() != "0.4.0" {
+		t.Errorf("got %v %v, want 0.4.0", got, ok)
+	}
+	cur, _ = parseVersion("v0.5.2")
+	if got, ok := nextFixed(e, "example.com/dep", cur); !ok || got.String() != "0.6.0" {
+		t.Errorf("got %v %v, want 0.6.0", got, ok)
+	}
+}
+
+// Advisory ranges name other modules too; only ours may be read.
+func TestNextFixedIgnoresOtherPackages(t *testing.T) {
+	e := &osvEntry{ID: "GO-X", Affected: []osvAffect{
+		{Package: struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+		}{Name: "example.com/other"}},
+	}}
+	e.Affected[0].Ranges = []struct {
+		Type   string              `json:"type"`
+		Events []map[string]string `json:"events"`
+	}{{Type: "SEMVER", Events: events("introduced", "0", "fixed", "9.9.9")}}
+
+	cur, _ := parseVersion("v0.1.0")
+	if got, ok := nextFixed(e, "example.com/dep", cur); ok {
+		t.Errorf("got %v from another module's range", got)
+	}
+}
+
+func TestDescribeReplace(t *testing.T) {
+	cases := []struct{ path, version, dir, want string }{
+		{"example.com/upstream", "v1.2.3", "", "example.com/upstream v1.2.3"},
+		{"", "", "/src/dep", "a local directory /src/dep"},
+		{"example.com/upstream", "", "", "example.com/upstream"},
+		{"", "", "", "another version"},
+	}
+	for _, c := range cases {
+		if got := describeReplace(c.path, c.version, c.dir); got != c.want {
+			t.Errorf("describeReplace(%q, %q, %q) = %q, want %q", c.path, c.version, c.dir, got, c.want)
+		}
+	}
+}
+
+// toolchainVersion is the version stdlib advisories are compared against, so
+// each of the three sources has to be read in the right order.
+func TestToolchainVersionFallbacks(t *testing.T) {
+	cases := []struct {
+		b    build
+		want string
+	}{
+		{build{goVer: "1.22", toolVer: "go1.24.1", resolved: "go1.25.0"}, "go1.25.0"},
+		{build{goVer: "1.22", toolVer: "go1.24.1"}, "go1.24.1"},
+		{build{goVer: "1.22"}, "go1.22"},
+	}
+	for _, c := range cases {
+		if got := c.b.toolchainVersion(); got != c.want {
+			t.Errorf("toolchainVersion(%+v) = %q, want %q", c.b, got, c.want)
+		}
+	}
+}
+
+// A scanner version arrives without the "v" as often as with it; the printed
+// name should always look the same, and the toolchain may only arrive in the
+// SBOM.
+func TestParseScanFallbacks(t *testing.T) {
+	s, err := parseScan(strings.NewReader(
+		`{"config":{"scanner_name":"govulncheck","scanner_version":"1.8.0"}}` + "\n" +
+			`{"SBOM":{"go_version":"go1.25.0"}}` + "\n" +
+			`{"progress":{"message":"ignored"}}` + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.scanner != "govulncheck@v1.8.0" {
+		t.Errorf("scanner = %q, want govulncheck@v1.8.0", s.scanner)
+	}
+	if s.toolchain != "go1.25.0" {
+		t.Errorf("toolchain = %q, want go1.25.0 from the SBOM", s.toolchain)
+	}
+
+	// The config wins over the SBOM when both are present.
+	s, err = parseScan(strings.NewReader(
+		`{"SBOM":{"go_version":"go1.24.0"}}` + "\n" +
+			`{"config":{"scanner_name":"govulncheck","scanner_version":"v1.8.0","go_version":"go1.25.0"}}` + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.toolchain != "go1.25.0" {
+		t.Errorf("toolchain = %q, want the config's go1.25.0", s.toolchain)
+	}
+
+	// An empty stream is an empty scan, not an error.
+	s, err = parseScan(strings.NewReader(""))
+	if err != nil || s.scanner != "" || len(s.findings) != 0 {
+		t.Errorf("empty stream = %+v, %v", s, err)
+	}
+
+	// Truncated or malformed output is an error: a half-read stream is not a
+	// clean result.
+	if _, err := parseScan(strings.NewReader(`{"config":`)); err == nil {
+		t.Error("expected an error for truncated JSON")
+	}
+}
+
+// "No fix exists for Go 1.25" is the line that explains an unavoidable minor
+// version jump, so printPlan has to produce it only when the minor changes.
+func TestPrintPlanExplainsToolchainJump(t *testing.T) {
+	var c capture
+	c.start(t)
+	printPlan(&plan{toolchain: &toolchainChange{
+		from: "go1.25.0", to: "go1.26.9", osvs: []string{"GO-2026-0001"},
+	}})
+	out := c.out.String()
+	if !strings.Contains(out, "no fix exists for Go 1.25") {
+		t.Errorf("no explanation of the minor jump:\n%s", out)
+	}
+	if !strings.Contains(out, "go1.25.0 -> go1.26.9") {
+		t.Errorf("no toolchain line:\n%s", out)
+	}
+
+	c = capture{}
+	c.start(t)
+	printPlan(&plan{toolchain: &toolchainChange{
+		from: "go1.26.1", to: "go1.26.9", osvs: []string{"GO-2026-0001"},
+	}})
+	if strings.Contains(c.out.String(), "no fix exists for Go") {
+		t.Errorf("claimed a minor jump for a patch bump:\n%s", c.out.String())
+	}
+}
+
+// A long advisory list is trimmed so the module column stays readable.
+func TestOSVListTruncatesLongLists(t *testing.T) {
+	if got := osvList([]string{"A", "B", "C"}); got != "(A, B, C)" {
+		t.Errorf("osvList of three = %q", got)
+	}
+	got := osvList([]string{"A", "B", "C", "D", "E"})
+	if got != "(A, B, C and 2 more)" {
+		t.Errorf("osvList of five = %q, want (A, B, C and 2 more)", got)
+	}
+}
+
+func TestPlanChanges(t *testing.T) {
+	if n := (&plan{}).changes(); n != 0 {
+		t.Errorf("empty plan = %d changes, want 0", n)
+	}
+	p := &plan{
+		toolchain: &toolchainChange{from: "go1.25.0", to: "go1.26.9"},
+		modules:   []modChange{{module: "a"}, {module: "b"}},
+	}
+	if n := p.changes(); n != 3 {
+		t.Errorf("changes = %d, want 3 (one toolchain edit, one go get)", n)
+	}
+}
+
+func TestFirstLinesTruncates(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 25; i++ {
+		lines = append(lines, "line "+strconv.Itoa(i))
+	}
+	got := strings.Split(firstLines(strings.Join(lines, "\n"), 20), "\n")
+	if len(got) != 21 || got[20] != "..." {
+		t.Errorf("got %d lines ending %q, want 20 lines and an ellipsis", len(got), got[len(got)-1])
+	}
+	if short := firstLines("a\nb", 20); short != "a\nb" {
+		t.Errorf("short output changed: %q", short)
+	}
+}
+
+func TestHasEnv(t *testing.T) {
+	env := []string{"PATH=/bin", "GOVERSION=go1.26.0"}
+	if !hasEnv(env, "GOVERSION") {
+		t.Error("GOVERSION not found")
+	}
+	if hasEnv(env, "VERSION") || hasEnv(env, "GOVERSIO") {
+		t.Error("matched a key it should not")
+	}
+	if hasEnv(nil, "GOVERSION") {
+		t.Error("found a key in an empty environment")
+	}
+}
+
+// Pre-release identifiers sort numerically when they are numbers and
+// lexically when they are not, and a shorter list sorts first. Getting this
+// backwards would read a beta as newer than the release that fixed something.
+func TestComparePreOrdering(t *testing.T) {
+	order := []string{
+		"v1.0.0-alpha",
+		"v1.0.0-alpha.1",
+		"v1.0.0-alpha.2",
+		"v1.0.0-alpha.10",
+		"v1.0.0-beta",
+		"v1.0.0-rc.1",
+		"v1.0.0",
+	}
+	for i := 1; i < len(order); i++ {
+		a, okA := parseVersion(order[i-1])
+		b, okB := parseVersion(order[i])
+		if !okA || !okB {
+			t.Fatalf("could not parse %q or %q", order[i-1], order[i])
+		}
+		if c := compareVersion(a, b); c >= 0 {
+			t.Errorf("%s should sort before %s", order[i-1], order[i])
+		}
+	}
+}

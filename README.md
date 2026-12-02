@@ -228,10 +228,17 @@ Because the scanner is a library dependency rather than a binary on `PATH`, its 
 ## Build and test
 
 ```
-go test ./...            # unit tests, plus end-to-end dry runs against a fake govulncheck
+go test ./...            # unit tests, plus end-to-end runs against a fake govulncheck
 go vet ./...
 gofmt -l .
 ```
+
+The end-to-end tests run the tool for real, not only in dry-run mode: a
+`go get`, `go mod tidy`, `go build`, `go test` and a second scan. They need
+modules to download, so they serve them from a `file://` module proxy built in
+a temporary directory and set `GOPROXY` at the proxy and `GOSUMDB=off`. The
+suite therefore passes with no network, and the bump it applies is a real one.
+`go test -short ./...` skips the test that runs the built-in scanner itself.
 
 CI runs those on Go 1.26 and stable, cross-compiles linux/darwin/windows on amd64 and arm64, and validates `.goreleaser.yaml`. Pushing a `v*` tag builds the release binaries on a pinned Go patch, signs `checksums.txt` with cosign and attests the provenance of every upload.
 
