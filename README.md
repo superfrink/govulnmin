@@ -47,7 +47,7 @@ go install github.com/superfrink/govulnmin@v0.2.0
 
 Or take a binary from [releases](https://github.com/superfrink/govulnmin/releases).
 
-It needs Go 1.26 or newer, and nothing else: the `govulncheck` scanner is compiled into the binary. There is no separate tool to install, no `go run` and no download at scan time, and the scanner version is fixed by `go.mod` rather than floating on `@latest`, so two runs on the same source scan with the same code. The binary is about 15 MB as a result, against 3.4 MB before the scanner was built in.
+It needs Go 1.26 or newer on `PATH` to load packages, and nothing else: the `govulncheck` scanner is compiled into the binary. There is no separate tool to install, no `go run` and no download at scan time, and the scanner version is fixed by `go.mod` rather than floating on `@latest`, so two runs on the same source scan with the same code. The released binary is about 10 MB as a result, against 2.8 MB before the scanner was built in (14 MB built from source, which keeps the symbols the release strips).
 
 Only the vulnerability database comes over the network: the scan fetches it from `https://vuln.go.dev`, which is the same thing `govulncheck` does. `GOVULNDB` is honoured, so a scan in a closed network can point at a `file://` copy of the database instead.
 
@@ -211,6 +211,7 @@ Also not covered:
 - **`replace` directives.** govulnmin reads the *replacement's* version, since the replacement is what gets compiled. A replaced module is reported, never bumped: bumping the require line would not change what is built, so the note names the replacement and you edit the directive by hand.
 - **Code changes.** govulnmin moves versions. If an advisory needs a new major version, an API change, or work in your own code, it reports it and stops.
 - **One build configuration.** `go build ./...` and `go test ./...` run on the host platform, with no build tags, so platform-specific files and tag-gated code are not compiled. A bump can still break them.
+- **A toolchain newer than the one on `PATH`.** The scanner asks the `go` first on `PATH` which standard library version it is looking at, while loading packages honours `GOTOOLCHAIN`. When those differ — `GOTOOLCHAIN=go1.26.11` pinned while `PATH` holds an older `go` — the two disagree and loading fails with `cannot range over ... requires go1.23 or later`, pointing at standard library files. This is an upstream x/tools limitation; put the toolchain named by `GOTOOLCHAIN` first on `PATH` for the run, or drop the `GOTOOLCHAIN` pin.
 
 ### Versions have to be semver
 

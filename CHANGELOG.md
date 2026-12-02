@@ -15,7 +15,8 @@ Still not a stable release. One breaking change, flagged below.
   `golang.org/x/vuln` v1.10.0 needs (it was 1.22). Building govulnmin from
   source on an older toolchain is no longer possible. The released binaries are
   unaffected — they are built here.
-- Consequence: the binary is about 15 MB, up from 3.4 MB, and the module now
+- Consequence: the binary is about 10 MB, up from 2.8 MB (14 MB built from
+  source, which keeps symbols), and the module now
   has dependencies where it had none.
 - `-govulncheck` now names an external binary to run *instead of* the built-in
   scanner. It no longer describes a fallback: with no flag, there is no PATH
