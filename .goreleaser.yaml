@@ -27,6 +27,12 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# Syft catalogs each release archive and writes an SPDX JSON next to it
+# (<archive>.sbom.json). GoReleaser pins and verifies the syft binary itself.
+# The SBOMs land in checksums.txt, so the cosign signature covers them.
+sboms:
+  - artifacts: archive
+
 # Keyless: cosign takes a short-lived certificate from Fulcio for this workflow
 # run, signs checksums.txt, and records the signing in the Rekor transparency
 # log. No private key is stored anywhere. One signature covers every file,
