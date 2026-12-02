@@ -255,6 +255,7 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 	// One bump per module has to clear every advisory for it, so keep the
 	// highest of the per-advisory minimum fixed versions.
 	target := map[string]version{}
+	fromVer := map[string]string{} // the version to bump each module from
 	osvs := map[string][]string{}
 	unfixable := map[string]bool{}
 	seen := map[string]bool{}
@@ -279,12 +280,12 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 			unfixable[f.OSV] = true
 			continue
 		}
-		mod, cur := b.affectedModule(f, entry)
+		mod, curRaw := b.affectedModule(f, entry)
 		if mod == "" {
 			unfixable[f.OSV] = true
 			continue
 		}
-		curVer, ok := parseVersion(cur)
+		curVer, ok := parseVersion(curRaw)
 		if !ok {
 			unfixable[f.OSV] = true
 			continue
@@ -296,6 +297,9 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 		}
 		if t, dup := target[mod]; !dup || compareVersion(fixed, t) > 0 {
 			target[mod] = fixed
+		}
+		if fromVer[mod] == "" {
+			fromVer[mod] = curRaw
 		}
 		if !contains(osvs[mod], f.OSV) {
 			osvs[mod] = append(osvs[mod], f.OSV)
@@ -347,9 +351,17 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 				mod, v.String(), mod, v.String()))
 			continue
 		}
+		// fromVer holds the version the build uses, or the one the finding
+		// was against when the module is not in the build list. Either way it
+		// is the version to bump from, so the plan never prints an empty one.
+		if _, inBuild := b.modules[mod]; !inBuild {
+			p.notes = append(p.notes, fmt.Sprintf(
+				"%s: not in the build list for these packages; go get will add it at v%s",
+				mod, v.String()))
+		}
 		p.modules = append(p.modules, modChange{
 			module: mod,
-			from:   b.modules[mod],
+			from:   fromVer[mod],
 			to:     "v" + v.String(),
 			osvs:   list,
 		})

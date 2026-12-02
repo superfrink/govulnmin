@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.2 — 2026-12-02
+
+- **The plan no longer prints an empty `from` column.** When a finding names a
+  module that is not in the build list (possible when the require lines stand in
+  for a `go list -m all` that failed), the plan used to show `example.com/x  ->
+  v1.2.3`. It now shows the version the finding was against, and adds a note
+  that the module is not in the build list and that `go get` will add it. A
+  version that is unknown for any other reason prints `(unknown)` instead of
+  nothing.
+- The install example pins `@v0.3.2`, not the long-superseded `@v0.2.0`.
+
 ## v0.3.1 — 2026-12-02
 
 - **Clearer message when there is nothing to change.** An empty plan used to

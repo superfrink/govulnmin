@@ -261,6 +261,10 @@ func printPlan(p *plan) {
 		}
 	}
 	for _, m := range p.modules {
+		if m.from == "" { // no version known for the module
+			fmt.Fprintf(outW, "  %s  (unknown) -> %s  %s\n", m.module, m.to, osvList(m.osvs))
+			continue
+		}
 		fmt.Fprintf(outW, "  %s  %s -> %s  %s\n", m.module, m.from, m.to, osvList(m.osvs))
 	}
 }

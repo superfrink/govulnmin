@@ -407,6 +407,44 @@ func TestOSVListTruncatesLongLists(t *testing.T) {
 	}
 }
 
+// A module can be in the findings without being in the build list, when the
+// require lines stand in for a failed go list -m all. The plan then has no
+// build version to show, so it uses the one the finding was against and says
+// that go get will add the module.
+func TestPlanModuleMissingFromBuildList(t *testing.T) {
+	s := oneFinding("GO-TEST-0020", "example.com/gone", "v0.2.0")
+	s.entries["GO-TEST-0020"] = advisory("GO-TEST-0020", "example.com/gone", "0", "0.5.0")
+	b := testBuild() // does not list example.com/gone
+
+	p := buildPlan(s, b, true)
+	if len(p.modules) != 1 {
+		t.Fatalf("got %d module changes, want 1: %+v", len(p.modules), p.modules)
+	}
+	if m := p.modules[0]; m.from != "v0.2.0" || m.to != "v0.5.0" {
+		t.Errorf("change = %s -> %s, want v0.2.0 -> v0.5.0", m.from, m.to)
+	}
+	var found bool
+	for _, n := range p.notes {
+		if strings.Contains(n, "not in the build list") && strings.Contains(n, "v0.5.0") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no note about the missing build entry: %q", p.notes)
+	}
+}
+
+// printPlan never leaves the from column blank, even for a hand-built plan
+// that has no version to show.
+func TestPrintPlanWithoutFromVersion(t *testing.T) {
+	var c capture
+	c.start(t)
+	printPlan(&plan{modules: []modChange{{module: "example.com/x", to: "v1.2.3", osvs: []string{"GO-TEST-0030"}}}})
+	if got := c.out.String(); !strings.Contains(got, "example.com/x  (unknown) -> v1.2.3") {
+		t.Errorf("got %q, want an (unknown) from column", got)
+	}
+}
+
 func TestPlanChanges(t *testing.T) {
 	if n := (&plan{}).changes(); n != 0 {
 		t.Errorf("empty plan = %d changes, want 0", n)
