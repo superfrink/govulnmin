@@ -11,12 +11,13 @@
 name: scorecard
 
 on:
-  # Weekly, Thursday 05:31 UTC, alongside the push/PR runs.
+  # Weekly, Thursday 05:31 UTC, and after every merge to main. PRs do not
+  # trigger this: a fork PR gets no OIDC token, so publish_results fails, and
+  # the score describes main, not a patch.
   schedule:
     - cron: '31 5 * * 4'
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions: read-all
