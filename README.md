@@ -44,7 +44,7 @@ go install github.com/superfrink/govulnmin@latest
 For CI, pin a version instead of floating:
 
 ```
-go install github.com/superfrink/govulnmin@v0.3.2
+go install github.com/superfrink/govulnmin@v0.3.3
 ```
 
 Or take a binary from [releases](https://github.com/superfrink/govulnmin/releases).
