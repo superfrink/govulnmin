@@ -42,7 +42,7 @@ go install github.com/superfrink/govulnmin@latest
 For CI, pin a version instead of floating:
 
 ```
-go install github.com/superfrink/govulnmin@v0.1.0
+go install github.com/superfrink/govulnmin@v0.2.0
 ```
 
 Or take a binary from [releases](https://github.com/superfrink/govulnmin/releases).
@@ -143,7 +143,7 @@ cosign verify-blob \
 sha256sum -c --ignore-missing checksums.txt
 
 # 3. Check which commit and workflow run built the file.
-gh attestation verify govulnmin_0.1.0_linux_amd64.tar.gz --repo superfrink/govulnmin
+gh attestation verify govulnmin_0.2.0_linux_amd64.tar.gz --repo superfrink/govulnmin
 ```
 
 Signing is keyless: cosign takes a short-lived certificate from Fulcio, issued to the workflow itself, and records the signing in the Rekor transparency log. That certificate cannot be produced by anything but a run of `.github/workflows/release.yml` in this repository on a `v*` tag, which is what ties the signature to the code: the attestation pins the commit SHA, `go version -m govulnmin` prints the same revision embedded in the binary, and the build is reproducible (`-trimpath`, commit timestamps), so a tag can be rebuilt and the hashes compared.
