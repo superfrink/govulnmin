@@ -3,7 +3,7 @@
 [![ci](https://github.com/superfrink/govulnmin/actions/workflows/ci.yml/badge.svg)](https://github.com/superfrink/govulnmin/actions/workflows/ci.yml)
 [![vulncheck](https://github.com/superfrink/govulnmin/actions/workflows/vulncheck.yml/badge.svg)](https://github.com/superfrink/govulnmin/actions/workflows/vulncheck.yml)
 
-Fixes Go vulnerabilities with the smallest version bump that clears them, then proves the fix.
+Fixes Go vulnerabilities with the smallest version bump that clears them, then runs `go build` and `go test` to check the result.
 
 `govulncheck` tells you what is vulnerable. Most of the time the answer is a version bump, and most of the time you want the *smallest* one: the lowest release that contains the fix, not the latest release of everything. govulnmin works that out and applies it.
 
@@ -161,7 +161,7 @@ Only the range that contains your current version counts, so a build on Go 1.25 
 
 Two cases are reported instead of applied:
 
-- **A new major version.** If the only fix is v3 of a module you use at v1, that is a code change and a module path change, not a bump. govulnmin skips it and says so.
+- **A new major version.** If the only fix is v3 of a module you use at v1, that is a code change and a module path change, not a bump. govulnmin skips it and says so. That covers every jump to v2 or later: from v2 on the major is part of the module path, so the old path cannot reach the new release at all. v0 and v1 are the exception — they share one module path, so `go get` would take a fix in v1.0.0 — but a major jump can change the API, so govulnmin still leaves it to you and names the `go get` to run.
 - **No fix.** Some advisories have no fixed release yet. They are listed, not applied, and the exit status is 1: the module is still vulnerable.
 
 ## Library or application

@@ -129,3 +129,82 @@ func TestBuildPlanModuleOnly(t *testing.T) {
 		t.Errorf("osvs = %v", p.modules[0].osvs)
 	}
 }
+
+// advisory builds one OSV entry with a single affected range for pkg.
+func advisory(id, pkg, introduced, fixed string) *osvEntry {
+	return &osvEntry{ID: id, Affected: []osvAffect{{
+		Package: struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+		}{Name: pkg, Ecosystem: "Go"},
+		Ranges: []struct {
+			Type   string              `json:"type"`
+			Events []map[string]string `json:"events"`
+		}{{Type: "SEMVER", Events: []map[string]string{
+			{"introduced": introduced}, {"fixed": fixed},
+		}}},
+	}}}
+}
+
+// a scan with one called finding against pkg at version ver
+func oneFinding(id, pkg, ver string) *scan {
+	return &scan{
+		entries: map[string]*osvEntry{},
+		findings: []finding{{
+			OSV:   id,
+			Trace: []frame{{Module: pkg, Version: ver, Package: pkg, Function: "F"}},
+		}},
+	}
+}
+
+// A module at v2 already carries its major in the path, so a fix in v3 or
+// later cannot be reached by bumping it: go get rejects the version, and the
+// import paths would have to change. It has to be reported, not planned.
+func TestBuildPlanSkipsMajorThatNeedsANewPath(t *testing.T) {
+	for _, mod := range []string{"example.com/dep/v2", "gopkg.in/yaml.v2"} {
+		s := oneFinding("GO-TEST-0003", mod, "v2.1.0")
+		s.entries["GO-TEST-0003"] = advisory("GO-TEST-0003", mod, "0", "3.0.0")
+		b := testBuild()
+		b.modules[mod] = "v2.1.0"
+
+		p := buildPlan(s, b, true)
+		if len(p.modules) != 0 {
+			t.Errorf("%s: planned a version the module path cannot reach: %+v", mod, p.modules)
+		}
+		if len(p.notes) != 1 || !strings.Contains(p.notes[0], "new module path") {
+			t.Errorf("%s: notes = %v, want a new-module-path note", mod, p.notes)
+		}
+	}
+}
+
+// A fix inside the same major on a versioned path is a normal bump.
+func TestBuildPlanBumpsWithinVersionedPath(t *testing.T) {
+	const mod = "example.com/dep/v2"
+	s := oneFinding("GO-TEST-0004", mod, "v2.1.0")
+	s.entries["GO-TEST-0004"] = advisory("GO-TEST-0004", mod, "0", "2.4.0")
+	b := testBuild()
+	b.modules[mod] = "v2.1.0"
+
+	p := buildPlan(s, b, true)
+	if len(p.modules) != 1 || p.modules[0].to != "v2.4.0" {
+		t.Fatalf("got %+v, want %s v2.1.0 -> v2.4.0", p.modules, mod)
+	}
+}
+
+// v0 and v1 share the module path, so go get would take the bump, but it is
+// still a major version jump and the caller has to decide on it.
+func TestBuildPlanLeavesV0ToV1ToTheCaller(t *testing.T) {
+	const mod = "example.com/dep"
+	s := oneFinding("GO-TEST-0005", mod, "v0.9.0")
+	s.entries["GO-TEST-0005"] = advisory("GO-TEST-0005", mod, "0", "1.0.0")
+	b := testBuild()
+	b.modules[mod] = "v0.9.0"
+
+	p := buildPlan(s, b, true)
+	if len(p.modules) != 0 {
+		t.Errorf("planned a v0 -> v1 jump: %+v", p.modules)
+	}
+	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "go get example.com/dep@v1.0.0") {
+		t.Errorf("notes = %v, want the version to take", p.notes)
+	}
+}

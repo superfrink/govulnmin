@@ -1,5 +1,5 @@
 // Command govulnmin fixes Go vulnerabilities with the smallest possible version
-// bumps, then proves the fix worked.
+// bumps, then runs go build and go test to check the result.
 //
 // It runs govulncheck, works out the lowest fixed version for each affected
 // module and for the Go toolchain, applies those bumps, runs go build and
@@ -21,7 +21,7 @@ const usage = `govulnmin - minimal-fix Go vulnerabilities
 usage: govulnmin [flags] [packages]
 
 It scans with govulncheck, bumps only to the lowest version that fixes each
-finding, then runs go build, go test and a second scan to prove the result.
+finding, then runs go build and go test and scans again to check the result.
 
 flags:
   -n              dry run: print the plan, change nothing, exit 1 if there

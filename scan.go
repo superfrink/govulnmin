@@ -264,12 +264,23 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 			continue
 		}
 		cur, _ := parseVersion(b.modules[mod])
-		// A fix in a new major version is a code change, not a bump: the
-		// module path itself would have to change.
-		if v.major != cur.major && moduleMajor(mod) == 0 && cur.major < 2 {
+		// From v2 on, the major version is part of the module path
+		// (example.com/x/v2, gopkg.in/y.v2), so a fix in a newer major is
+		// not a bump: go get would reject the version, and the import paths
+		// in the code would have to change too.
+		if v.major >= 2 && v.major != moduleMajor(mod) {
 			p.notes = append(p.notes, fmt.Sprintf(
-				"%s: the only fix is v%s, a new major version; skipping (needs a code change and a module path change)",
+				"%s: the only fix is v%s, a new major version; skipping (needs a new module path and a code change)",
 				mod, v.String()))
+			continue
+		}
+		// v0 and v1 share one module path, so go get would take this bump,
+		// but a major version jump usually comes with API changes. That is
+		// the caller's decision, so say which version is needed and stop.
+		if moduleMajor(mod) == 0 && cur.major == 0 && v.major >= 1 {
+			p.notes = append(p.notes, fmt.Sprintf(
+				"%s: the only fix is v%s, a major version above the one in use; skipping (the module path is unchanged, but v0 to v1 can change the API; go get %s@v%s takes it)",
+				mod, v.String(), mod, v.String()))
 			continue
 		}
 		p.modules = append(p.modules, modChange{
