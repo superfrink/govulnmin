@@ -154,6 +154,8 @@ sha256sum -c --ignore-missing checksums.txt
 gh attestation verify govulnmin_0.2.0_linux_amd64.tar.gz --repo superfrink/govulnmin
 ```
 
+Every archive ships with an SPDX bill of materials next to it (`<archive>.sbom.json`), listing govulnmin itself, the embedded scanner's dependencies, and the Go toolchain version it was built with. The SBOMs are listed in `checksums.txt`, so the signature in step 1 covers them too, and the provenance check in step 3 works on them the same way:
+
 Signing is keyless: cosign takes a short-lived certificate from Fulcio, issued to the workflow itself, and records the signing in the Rekor transparency log. That certificate cannot be produced by anything but a run of `.github/workflows/release.yml` in this repository on a `v*` tag, which is what ties the signature to the code: the attestation pins the commit SHA, `go version -m govulnmin` prints the same revision embedded in the binary, and the build is reproducible (`-trimpath`, commit timestamps), so a tag can be rebuilt and the hashes compared.
 
 ## What "smallest" means
@@ -244,7 +246,7 @@ a temporary directory and set `GOPROXY` at the proxy and `GOSUMDB=off`. The
 suite therefore passes with no network, and the bump it applies is a real one.
 `go test -short ./...` skips the test that runs the built-in scanner itself.
 
-CI runs those on Go 1.26 and stable, cross-compiles linux/darwin/windows on amd64 and arm64, and validates `.goreleaser.yaml`. Pushing a `v*` tag builds the release binaries on a pinned Go patch, signs `checksums.txt` with cosign and attests the provenance of every upload.
+CI runs those on Go 1.26 and stable, cross-compiles linux/darwin/windows on amd64 and arm64, and validates `.goreleaser.yaml`. Pushing a `v*` tag builds the release binaries on a pinned Go patch, generates an SPDX SBOM per archive with syft, signs `checksums.txt` with cosign and attests the provenance of every upload.
 
 The workflows pin each action to a commit SHA (the tag is in the comment), and pin `goreleaser` and cosign to exact versions: those run before anything is verified, so what they do should not change without a commit. The scanner needs no pin of its own any more — it is a dependency in `go.mod`, so the version that scans is the version in the lockfile, and the `vulncheck` workflow runs `go run golang.org/x/vuln/cmd/govulncheck` at exactly that version to confirm the two agree.
 
