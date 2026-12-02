@@ -120,6 +120,9 @@ func fix(r *runner, o options) (int, error) {
 			fmt.Sprintf("%d advisory(s) have no call path in this build; -all would include them",
 				p.skipped))
 	}
+	// Remember whether the scan found anything to change before the flags
+	// remove it, so an empty plan can say which of the two it is.
+	planned := !p.empty()
 	if o.noToolchain {
 		p.toolchain = nil
 	}
@@ -141,9 +144,17 @@ func fix(r *runner, o options) (int, error) {
 	}
 	printNotes(p)
 	if p.empty() {
-		// Advisories remain and no bump clears them, so this is not a clean
-		// result: report it the same way as a finding that survived a fix.
-		fmt.Fprintln(outW, "nothing to bump")
+		// Advisories remain, so this is not a clean result; either nothing
+		// released clears them or the flags removed the fix. Say which, and
+		// keep exit 1 either way: the build is still affected.
+		fmt.Fprintln(outW)
+		if planned {
+			fmt.Fprintf(outW, "no change made: %s excluded every fix the scan found\n", excludedFlags(o))
+			fmt.Fprintf(outW, "%d advisory(s) still affect this build\n", p.findings)
+		} else {
+			fmt.Fprintf(outW, "no fix available: no released version clears these advisories\n")
+			fmt.Fprintf(outW, "nothing was changed; %d advisory(s) still affect this build\n", p.findings)
+		}
 		return 1, nil
 	}
 
@@ -156,6 +167,19 @@ func fix(r *runner, o options) (int, error) {
 		return 2, err
 	}
 	return verify(r, o)
+}
+
+// excludedFlags names the flags that removed a planned change, for the message
+// printed when they leave nothing to do.
+func excludedFlags(o options) string {
+	switch {
+	case o.noModules && o.noToolchain:
+		return "-no-modules and -no-toolchain"
+	case o.noModules:
+		return "-no-modules"
+	default:
+		return "-no-toolchain"
+	}
 }
 
 func apply(r *runner, p *plan) error {

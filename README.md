@@ -93,10 +93,12 @@ Flags:
 | code | meaning |
 | --- | --- |
 | `0` | nothing to do, or the fixes were applied and the rescan came back clean |
-| `1` | advisories remain: a dry run with work to do, an advisory with no applicable fix, or a finding that survived the fix |
+| `1` | advisories remain: a dry run with work to do, an advisory with no applicable fix, every fix excluded by `-no-modules` or `-no-toolchain`, or a finding that survived the fix |
 | `2` | error: bad flags, a failed scan, a failed `go get` or `go mod tidy`, or a failed build or test |
 
 Exit 2 is a tool-level error, so it never means "nothing happened". A failed build or test leaves the tree modified; see below.
+
+When the plan comes out empty, the message says which kind of empty it is. `no fix available: no released version clears these advisories` means the fix is in nobody's hands yet. `no change made: -no-modules excluded every fix the scan found` means a flag you passed took the fixes away, and names it. Both exit 1, because either way the build is still affected.
 
 ## When the build or the tests fail
 

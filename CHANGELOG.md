@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.3.1 — 2026-12-02
+
+- **Clearer message when there is nothing to change.** An empty plan used to
+  print `nothing to bump` whether no release clears the advisories or a flag
+  had excluded the fix, which read like a failure in either case. It now says
+  which: `no fix available: no released version clears these advisories` or
+  `no change made: -no-modules excluded every fix the scan found` (naming the flags). Exit
+  status is still 1 for both, since the build is still affected.
+- Tests: the fix path is now covered end to end. `apply`, `verify` and the
+  bump-build-test-rescan sequence were only ever exercised as dry runs. They now
+  run for real against a `file://` module proxy in a temporary directory, so
+  `go get`, `go mod tidy`, `go build`, `go test` and the rescan all happen with
+  no network and no published modules. Coverage of statements went from 71.6%
+  to 94.1%.
+- Tests: added cases for the planning rules — the highest fix per module wins,
+  an advisory reached by several call paths counts once, ranges that start above
+  the current version and `last_affected` ranges give no fix, and each toolchain
+  and SBOM version fallback.
+
 ## v0.3.0 — 2026-12-02
 
 Still not a stable release. One breaking change, flagged below.

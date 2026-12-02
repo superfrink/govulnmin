@@ -157,9 +157,10 @@ func TestBadFlagExitsTwo(t *testing.T) {
 	}
 }
 
-// An advisory with no fixed release leaves nothing to bump, but the module is
-// still vulnerable, so a dry run has to fail the same way a real run does.
-func TestNothingToBumpExitsOne(t *testing.T) {
+// An advisory with no fixed release leaves nothing to change, but the module is
+// still vulnerable, so a dry run has to fail the same way a real run does, and
+// say that no release clears it rather than that the fix was skipped.
+func TestNoFixAvailableExitsOne(t *testing.T) {
 	scanJSON := `{"config":{"scanner_name":"govulncheck","scanner_version":"1.8.0","go_version":"go1.25.0"}}
 {"osv":{"id":"GO-TEST-0002","summary":"no fix yet","affected":[{"package":{"name":"golang.org/x/text","ecosystem":"Go"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}]}]}}
 {"finding":{"osv":"GO-TEST-0002","trace":[{"module":"golang.org/x/text","version":"v0.3.0","package":"golang.org/x/text/language","function":"Parse"}]}}
@@ -176,8 +177,53 @@ func TestNothingToBumpExitsOne(t *testing.T) {
 		if code != 1 {
 			t.Errorf("%v: exit %d, want 1\nstdout: %s", args, code, c.out.String())
 		}
-		if !strings.Contains(c.out.String(), "nothing to bump") {
-			t.Errorf("%v: expected a nothing-to-bump notice:\n%s", args, c.out.String())
+		if !strings.Contains(c.out.String(), "no fix available") {
+			t.Errorf("%v: expected a no-fix-available notice:\n%s", args, c.out.String())
+		}
+		if strings.Contains(c.out.String(), "excluded") {
+			t.Errorf("%v: blamed a flag for a plan that never had a fix:\n%s", args, c.out.String())
+		}
+	}
+}
+
+// -no-modules or -no-toolchain can remove every fix the scan found. That is
+// a deliberate choice, not a clean result, so it exits 1, and the message says
+// which flag left nothing to do instead of implying no fix exists.
+func TestFlagsThatExcludeTheOnlyFixSaySo(t *testing.T) {
+	data, err := os.ReadFile("testdata/scan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modOnly, err := os.ReadFile("testdata/module-only.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, scanJSON, flag, want string
+	}{
+		{"both", string(data), "-no-modules", "-no-modules and -no-toolchain"},
+		{"module only", string(modOnly), "-no-modules", "-no-modules"},
+	} {
+		dir, fake := testModule(t, tc.scanJSON)
+		// -all: the recordings have no call paths, and a fix with no call path
+		// is skipped before the flags see it.
+		args := []string{"-n", "-all", "-govulncheck", fake, "-dir", dir, tc.flag}
+		if tc.name == "both" {
+			args = append(args, "-no-toolchain")
+		}
+
+		var c capture
+		c.start(t)
+		if code := run(args); code != 1 {
+			t.Errorf("%s: exit %d, want 1\nstdout: %s", tc.name, code, c.out.String())
+		}
+		out := c.out.String()
+		if !strings.Contains(out, "excluded every fix") || !strings.Contains(out, tc.want) {
+			t.Errorf("%s: want a message naming %q among the excluded fixes:\n%s", tc.name, tc.want, out)
+		}
+		if strings.Contains(out, "no fix available") {
+			t.Errorf("%s: a flag was blamed as a missing fix:\n%s", tc.name, out)
 		}
 	}
 }
