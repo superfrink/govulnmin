@@ -1,0 +1,59 @@
+# OpenSSF Scorecard (https://scorecard.dev) scores the repository against its
+# supply-chain security checks -- pinned actions, security policy, branch
+# protection, dependency tooling, and so on. It runs read-only and reports;
+# nothing here changes the repository.
+#
+# publish_results: true sends the run to the public Scorecard REST API at
+# api.scorecard.dev, which is what the README badge reads from. It also needs
+# id-token: write (the action authenticates to the API with the job's OIDC
+# token, no stored credentials) and security-events: write (the SARIF result
+# lands in the repository's Security tab via the upload-sarif step).
+name: scorecard
+
+on:
+  # Weekly, Thursday 05:31 UTC, alongside the push/PR runs.
+  schedule:
+    - cron: '31 5 * * 4'
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: scorecard analysis
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      # The raw SARIF file is kept as a build artifact for 30 days, so a run
+      # can be inspected without going through the Security tab.
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SARIF file
+          path: results.sarif
+          retention-days: 30
+
+      # Findings show up under Security -> Code scanning alerts, one entry per
+      # check that did not score full marks.
+      - name: Upload to code-scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif
