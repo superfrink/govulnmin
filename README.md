@@ -2,6 +2,7 @@
 
 [![ci](https://github.com/superfrink/govulnmin/actions/workflows/ci.yml/badge.svg)](https://github.com/superfrink/govulnmin/actions/workflows/ci.yml)
 [![vulncheck](https://github.com/superfrink/govulnmin/actions/workflows/vulncheck.yml/badge.svg)](https://github.com/superfrink/govulnmin/actions/workflows/vulncheck.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/superfrink/govulnmin/badge)](https://scorecard.dev/viewer/?uri=github.com/superfrink/govulnmin)
 
 Fixes Go vulnerabilities with the smallest version bump that clears them, then runs `go build` and `go test` to check the result.
 
