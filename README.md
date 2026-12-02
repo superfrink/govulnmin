@@ -25,7 +25,7 @@ Fixes Go vulnerabilities with the smallest version bump that clears them, then r
 
 ## What it does
 
-1. Runs `govulncheck` over the packages you name (default `./...`) and reads the JSON output.
+1. Runs `govulncheck`, compiled in, over the packages you name (default `./...`) and reads its JSON output.
 2. Works out the lowest fixed version for each affected module, and for standard library findings the lowest fixed Go release. Versions are read from the advisory's own ranges, not from govulncheck's `fixed_version` field, which reports the fix in the *latest* range and can be several releases too high.
 3. Bumps the toolchain first with `go mod edit -toolchain`, then runs one `go get` for the modules and `go mod tidy`.
 4. Runs `go build` and `go test` over the same packages.
@@ -47,7 +47,11 @@ go install github.com/superfrink/govulnmin@v0.2.0
 
 Or take a binary from [releases](https://github.com/superfrink/govulnmin/releases).
 
-It needs `govulncheck`. If that is not on your PATH, govulnmin runs `go run golang.org/x/vuln/cmd/govulncheck@latest`, so the scan is never done by a stale copy. That is a deliberate exception to pinning; CI pins the version instead.
+It needs Go 1.26 or newer, and nothing else: the `govulncheck` scanner is compiled into the binary. There is no separate tool to install, no `go run` and no download at scan time, and the scanner version is fixed by `go.mod` rather than floating on `@latest`, so two runs on the same source scan with the same code. The binary is about 15 MB as a result, against 3.4 MB before the scanner was built in.
+
+Only the vulnerability database comes over the network: the scan fetches it from `https://vuln.go.dev`, which is the same thing `govulncheck` does. `GOVULNDB` is honoured, so a scan in a closed network can point at a `file://` copy of the database instead.
+
+The embedded scanner writes no telemetry. The `govulncheck` binary starts Go's counters at startup; govulnmin does not, and a counter that was never opened is a no-op, so a scan leaves nothing in `~/.config/go/telemetry`. The `golang.org/x/telemetry` dependency is still linked in, because the scanner library imports it.
 
 ## Use
 
@@ -62,7 +66,7 @@ Typical output:
 ```
 $ govulnmin -n -all
 scanning github.com/you/thing with go1.25.0
-scanner: govulncheck@v1.8.0
+scanner: govulnmin@v0.3.0
 66 advisory(s), 3 with a call path
 
   toolchain  go1.25.0 -> go1.26.11  (GO-2025-3955, GO-2025-4006, GO-2025-4007 and 58 more)
@@ -81,7 +85,7 @@ Flags:
 | `-no-modules` | leave module versions alone |
 | `-no-toolchain` | leave the go and toolchain directives alone |
 | `-dir` | module directory (default `.`) |
-| `-govulncheck` | govulncheck binary to use |
+| `-govulncheck` | run this `govulncheck` binary instead of the built-in scanner |
 | `-v` | echo each command |
 
 ## Exit status
@@ -101,7 +105,7 @@ Nothing is reverted. A failure stops there, exits 2, and leaves the tree exactly
 ```
 $ govulnmin
 scanning example.com/fx with go1.25.0
-scanner: govulncheck@v1.8.0
+scanner: govulnmin@v0.3.0
 1 advisory(s), 1 with a call path
 
   golang.org/x/text  v0.3.0 -> v0.3.7  (GO-2021-0113)
@@ -216,7 +220,9 @@ Anything else is not understood. If an advisory's `fixed` value will not parse a
 
 ### It is only as complete as govulncheck
 
-Findings come from `govulncheck`'s symbol-level analysis. By default govulnmin matches govulncheck and fixes only findings with a call path into vulnerable code; `-all` widens it to every advisory, including ones where the vulnerable module is in the build graph but nothing calls it — fixing those still matters for supply-chain scanners, and a bump is usually cheap. Calls that only happen through reflection, `unsafe`, plugins or generated wrappers can be missed, so a clean exit means govulncheck is clean, not that the program is safe. (The default changed in v0.1.0; the details are in the changelog.)
+Findings come from `govulncheck`'s symbol-level analysis, run in-process from the copy of `golang.org/x/vuln` pinned in this module's `go.mod`. By default govulnmin matches govulncheck and fixes only findings with a call path into vulnerable code; `-all` widens it to every advisory, including ones where the vulnerable module is in the build graph but nothing calls it — fixing those still matters for supply-chain scanners, and a bump is usually cheap. Calls that only happen through reflection, `unsafe`, plugins or generated wrappers can be missed, so a clean exit means govulncheck is clean, not that the program is safe. (The default changed in v0.1.0; the details are in the changelog.)
+
+Because the scanner is a library dependency rather than a binary on `PATH`, its version is the one compiled into the govulnmin you are running: it moves when you upgrade govulnmin, or build it from source against a newer `golang.org/x/vuln`, and it cannot move in between. If you need a scanner other than the built-in one, `-govulncheck /path/to/govulncheck` runs that binary instead, with the same JSON parsing and the same plan.
 
 ## Build and test
 
@@ -226,9 +232,9 @@ go vet ./...
 gofmt -l .
 ```
 
-CI runs those on Go 1.22 and stable, cross-compiles linux/darwin/windows on amd64 and arm64, and validates `.goreleaser.yaml`. Pushing a `v*` tag builds the release binaries on a pinned Go patch, signs `checksums.txt` with cosign and attests the provenance of every upload.
+CI runs those on Go 1.26 and stable, cross-compiles linux/darwin/windows on amd64 and arm64, and validates `.goreleaser.yaml`. Pushing a `v*` tag builds the release binaries on a pinned Go patch, signs `checksums.txt` with cosign and attests the provenance of every upload.
 
-The workflows pin each action to a commit SHA (the tag is in the comment), and pin `goreleaser`, `govulncheck` and cosign to exact versions: those run before anything is verified, so what they do should not change without a commit.
+The workflows pin each action to a commit SHA (the tag is in the comment), and pin `goreleaser` and cosign to exact versions: those run before anything is verified, so what they do should not change without a commit. The scanner needs no pin of its own any more — it is a dependency in `go.mod`, so the version that scans is the version in the lockfile, and the `vulncheck` workflow runs `go run golang.org/x/vuln/cmd/govulncheck` at exactly that version to confirm the two agree.
 
 ## License
 

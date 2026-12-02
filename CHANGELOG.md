@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.3.0 — 2026-12-02
+
+Still not a stable release. One breaking change, flagged below.
+
+- **The scanner is now built in.** govulnmin used to need a `govulncheck` on
+  PATH and, if there was none, ran `go run golang.org/x/vuln/cmd/govulncheck@latest`
+  — a download on every scan, a version nobody pinned, and a toolchain
+  requirement that came from the scanner rather than from the program. The
+  scanner is now the `golang.org/x/vuln` library, compiled into the binary and
+  run in process. Nothing needs to be installed, no scan downloads a scanner,
+  and the version that scans is fixed by this module's `go.mod`.
+- Consequence: the module now requires Go 1.26, which is what
+  `golang.org/x/vuln` v1.10.0 needs (it was 1.22). Building govulnmin from
+  source on an older toolchain is no longer possible. The released binaries are
+  unaffected — they are built here.
+- Consequence: the binary is about 15 MB, up from 3.4 MB, and the module now
+  has dependencies where it had none.
+- `-govulncheck` now names an external binary to run *instead of* the built-in
+  scanner. It no longer describes a fallback: with no flag, there is no PATH
+  lookup and no `go run`.
+- Two scans in one run now use the same scanner and cannot disagree; the
+  "scanner:" line reports govulnmin's own version.
+- No telemetry: the embedded scan never opens Go's counters, so nothing is
+  written to `~/.config/go/telemetry` (the `govulncheck` binary does start
+  them).
+- The vulnerability database is still fetched from `https://vuln.go.dev`, and
+  `GOVULNDB` is honoured, so a `file://` database works for a closed network.
+- CI: the Go matrix moves to 1.26.x and stable. The `vulncheck` workflow now
+  runs `go run golang.org/x/vuln/cmd/govulncheck` at the version pinned in
+  `go.mod`, so the standalone scanner and the built-in one cannot drift apart.
+
 ## v0.2.0 — 2026-12-01
 
 Not yet a stable release.

@@ -32,8 +32,10 @@ jobs:
       - name: govulnmin -n
         run: go run . -n -v
 
-      # Pinned rather than @latest: a scanner is code that runs before anything
-      # is verified, so what it does should not change without a commit.
+      # The standalone scanner, at exactly the version compiled into govulnmin:
+      # it is a dependency in go.mod, so no @version is needed and the two
+      # cannot drift. Agreement between this and the step above is the check
+      # that the embedded scan is wired up correctly.
       - name: govulncheck
         continue-on-error: true
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck ./...

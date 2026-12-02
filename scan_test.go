@@ -208,3 +208,28 @@ func TestBuildPlanLeavesV0ToV1ToTheCaller(t *testing.T) {
 		t.Errorf("notes = %v, want the version to take", p.notes)
 	}
 }
+
+// The scanner is compiled in, so the argument list has to carry the directory
+// itself: nothing chdirs the caller's process.
+func TestScanArgs(t *testing.T) {
+	got := scanArgs("/tmp/mod", []string{"./..."})
+	want := []string{"-json", "-C", "/tmp/mod", "./..."}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("scanArgs = %q, want %q", got, want)
+	}
+
+	if got := scanArgs("", []string{"./x"}); strings.Join(got, " ") != "-json ./x" {
+		t.Errorf("scanArgs with no dir = %q", got)
+	}
+}
+
+// A named binary is used as given, and a missing one is an error rather than a
+// silent fallback: -govulncheck is an override, not a hint.
+func TestScanVulnsExternalMissingBinary(t *testing.T) {
+	r := &runner{dir: t.TempDir()}
+	if _, err := scanVulns(r, "/nonexistent/govulncheck", []string{"./..."}); err == nil {
+		t.Fatal("expected an error for a missing binary")
+	} else if !strings.Contains(err.Error(), "govulncheck") {
+		t.Errorf("error = %v, want it to name govulncheck", err)
+	}
+}

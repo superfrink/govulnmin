@@ -26,8 +26,9 @@ jobs:
       matrix:
         # Deliberately floats: the oldest supported Go and the newest stable.
         # Testing a moving target is the point here; the release build pins an
-        # exact patch instead.
-        go: ['1.22.x', 'stable']
+        # exact patch instead. The floor is 1.26 because the built-in scanner
+        # (golang.org/x/vuln) needs it.
+        go: ['1.26.x', 'stable']
     steps:
       # Actions are pinned to a commit SHA, with the tag in the comment. A tag
       # can be moved to other code; a SHA cannot.

@@ -1,9 +1,11 @@
 // Command govulnmin fixes Go vulnerabilities with the smallest possible version
 // bumps, then runs go build and go test to check the result.
 //
-// It runs govulncheck, works out the lowest fixed version for each affected
-// module and for the Go toolchain, applies those bumps, runs go build and
-// go test, and scans again. If any finding survives, it exits 1. A dry run
+// The govulncheck scanner is compiled in, so scanning needs neither a
+// govulncheck on PATH nor a download, and the scanner version is fixed by
+// go.mod. It works out the lowest fixed version for each affected module and
+// for the Go toolchain, applies those bumps, runs go build and go test, and
+// scans again. If any finding survives, it exits 1. A dry run
 // exits 1 too when the plan is not empty, so it can be used as a check.
 package main
 
@@ -31,8 +33,8 @@ flags:
   -no-modules     do not touch module versions
   -no-toolchain   do not touch the go/toolchain directives
   -dir string     module directory (default ".")
-  -govulncheck s  govulncheck binary to use (default: the one on PATH,
-                  falling back to "go run golang.org/x/vuln/cmd/govulncheck@latest")
+  -govulncheck s  external govulncheck binary to run instead of the scanner
+                  built into this binary
   -v              echo each command
 
 exit status: 0 clean, or fixed and verified clean

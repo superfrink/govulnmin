@@ -2,12 +2,18 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sort"
 	"strings"
+
+	vulnscan "golang.org/x/vuln/scan"
 )
 
 // govulncheck -json emits a stream of JSON objects: config, SBOM, osv,
@@ -82,13 +88,85 @@ type scanMsg struct {
 	} `json:"SBOM"`
 }
 
-// scanVulns runs govulncheck over pkgs and parses its JSON stream. A non-zero
-// exit status is not an error: govulncheck exits 3 when it finds something.
-func scanVulns(r *runner, govulncheckPath string, pkgs []string) (*scan, error) {
-	name, args := govulncheckInvocation(r, govulncheckPath)
-	args = append(append(args, "-json"), pkgs...)
+// scanVulns scans pkgs and parses the resulting JSON stream. When bin is set
+// it runs that govulncheck; otherwise the scanner compiled into this binary
+// runs in-process, so a scan needs no govulncheck on PATH, no download and no
+// "go run": the version that scans is the version fixed in go.mod.
+func scanVulns(r *runner, bin string, pkgs []string) (*scan, error) {
+	if bin != "" {
+		return scanVulnsExternal(r, bin, pkgs)
+	}
+	return scanVulnsEmbedded(r, pkgs)
+}
 
-	cmd := exec.Command(name, args...)
+// scanArgs is the govulncheck command line for a directory and set of
+// packages. -C is govulncheck's "change to dir first", which is what makes an
+// in-process scan look at the same module an external one would.
+func scanArgs(dir string, pkgs []string) []string {
+	args := []string{"-json"}
+	if dir != "" {
+		args = append(args, "-C", dir)
+	}
+	return append(args, pkgs...)
+}
+
+// scanVulnsEmbedded runs the scanner in this process. Findings are not an
+// error: in JSON mode govulncheck reports them in the stream and exits 0, so
+// only a real failure comes back as an error.
+func scanVulnsEmbedded(r *runner, pkgs []string) (*scan, error) {
+	if r.verbose {
+		r.note("scanning with the built-in scanner")
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := vulnscan.Command(context.Background(), scanArgs(r.dir, pkgs)...)
+	cmd.Env = os.Environ()
+	// govulncheck asks "go env GOVERSION" to learn which Go it is scanning,
+	// and that child runs in the caller's directory, not the module's. When
+	// the two differ — a GOTOOLCHAIN switch, or govulnmin run from elsewhere
+	// with -dir — it types stdlib as the wrong language version and fails
+	// with "requires go1.23 or later". Answer the question here instead.
+	if !hasEnv(cmd.Env, "GOVERSION") {
+		if v, err := r.output("go", "env", "GOVERSION"); err == nil {
+			cmd.Env = append(cmd.Env, "GOVERSION="+strings.TrimSpace(v))
+		}
+	}
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Start()
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if err != nil {
+		var ec interface{ ExitCode() int }
+		if !errors.As(err, &ec) || ec.ExitCode() != 3 {
+			msg := strings.TrimSpace(stderr.String())
+			if msg == "" {
+				msg = err.Error()
+			}
+			return nil, fmt.Errorf("govulncheck failed: %s", firstLines(msg, 20))
+		}
+	}
+	return parseScan(bytes.NewReader(stdout.Bytes()))
+}
+
+// hasEnv reports whether key is set in an env slice.
+func hasEnv(env []string, key string) bool {
+	for _, e := range env {
+		if strings.HasPrefix(e, key+"=") {
+			return true
+		}
+	}
+	return false
+}
+
+// scanVulnsExternal runs a govulncheck binary the caller named, which is how
+// an old or unfamiliar scanner gets used against this code. A non-zero exit
+// status is not necessarily an error: in text mode govulncheck exits 3 when it
+// finds something.
+func scanVulnsExternal(r *runner, bin string, pkgs []string) (*scan, error) {
+	args := append([]string{"-json"}, pkgs...)
+
+	cmd := exec.Command(bin, args...)
 	cmd.Dir = r.dir
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -97,7 +175,7 @@ func scanVulns(r *runner, govulncheckPath string, pkgs []string) (*scan, error) 
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("running %s: %w", name, err)
+		return nil, fmt.Errorf("running %s: %w", bin, err)
 	}
 
 	s, perr := parseScan(stdout)
@@ -144,20 +222,6 @@ func parseScan(r io.Reader) (*scan, error) {
 			s.findings = append(s.findings, *m.Finding)
 		}
 	}
-}
-
-// govulncheckInvocation prefers the copy on PATH, then falls back to running
-// the latest release with "go run" so that an old local binary cannot produce
-// stale results.
-func govulncheckInvocation(r *runner, override string) (string, []string) {
-	if override != "" {
-		return override, nil
-	}
-	if p, err := exec.LookPath("govulncheck"); err == nil {
-		return p, nil
-	}
-	r.note("no govulncheck on PATH, using go run golang.org/x/vuln/cmd/govulncheck@latest")
-	return "go", []string{"run", "golang.org/x/vuln/cmd/govulncheck@latest"}
 }
 
 type modChange struct {
