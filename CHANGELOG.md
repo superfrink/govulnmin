@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- **Advisories that affect the main module itself are now reported.** govulncheck
+  excludes the main module from its findings, so scanning a library repo whose own
+  `go.mod` version sits in an advisory range (gorilla/websocket at v1.5.3 against
+  GO-2026-6278) came back clean. The plan now notes each such advisory instead:
+  a dependency bump cannot fix the module you are standing in, so the note says a
+  release of your module is what clears it.
+- **New `-scan` flag** chooses the built-in scanner's level: `symbol` (the default,
+  as before), `package` or `module`. Lower levels use less memory and find less:
+  a package or module scan reports no call paths, so `-all` is needed to fix what
+  they find. This is the workaround the corpus scripts hacked around with an
+  external wrapper; now it is a flag.
+- **A scan that cannot load the root package retries once.** Library modules whose
+  root directory has no Go files (`golang.org/x/mod`, `x/crypto`, `google/uuid` and
+  more) failed with `no Go files in <dir>` when the scan was pointed at a single
+  package. The retry runs with `./...`, or with a package-level scan when the first
+  attempt was `-scan module` (a module-level scan accepts no patterns at all).
+  The retry prints a note so the downgrade is visible.
+- **Clearer errors for two common failures.** A module whose `go` directive needs a
+  newer toolchain than the one running the scanner (a go.mod requiring `go >= 1.27.0`
+  while scanning with go1.26.0) now comes back as one actionable line naming
+  `GOTOOLCHAIN`, instead of a page of `cannot range over ... requires go1.23 or later`
+  pointing at standard library files. A `-govulncheck` wrapper that drops its
+  arguments is told to pass them through with `"$@"`. And `go.mod has no go
+  directive` now says what to add and why.
+
 ## v0.3.3 — 2026-12-02
 
 - **Release archives now ship with an SPDX SBOM.** Each archive gets an

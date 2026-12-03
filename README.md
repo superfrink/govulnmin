@@ -29,6 +29,9 @@ Fixes Go vulnerabilities with the smallest version bump that clears them, then r
 
 1. Runs `govulncheck`, compiled in, over the packages you name (default `./...`) and reads its JSON output.
 2. Works out the lowest fixed version for each affected module, and for standard library findings the lowest fixed Go release. Versions are read from the advisory's own ranges, not from govulncheck's `fixed_version` field, which reports the fix in the *latest* range and can be several releases too high.
+   Advisories whose affected module is the main module itself are noted, not planned: a dependency bump
+   cannot fix the module you are standing in, so the note names the advisory and says a release of your
+   module is what clears it.
 3. Bumps the toolchain first with `go mod edit -toolchain`, then runs one `go get` for the modules and `go mod tidy`.
 4. Runs `go build` and `go test` over the same packages.
 5. Scans again. Anything that survives is listed, and the exit status is 1.
@@ -61,6 +64,7 @@ The embedded scanner writes no telemetry. The `govulncheck` binary starts Go's c
 govulnmin            # fix this module
 govulnmin -n         # dry run: show the plan, change nothing, exit 1 if there is work
 govulnmin ./cmd/...  # limit the scan
+govulnmin -scan package  # cheaper scan, no call paths
 ```
 
 Typical output:
@@ -87,6 +91,7 @@ Flags:
 | `-no-modules` | leave module versions alone |
 | `-no-toolchain` | leave the go and toolchain directives alone |
 | `-dir` | module directory (default `.`) |
+| `-scan` | scan level for the built-in scanner: `symbol` (default), `package` or `module`. Lower levels use less memory and find less: a package or module scan reports no call paths, so `-all` is needed to fix what they find. A scan that cannot load the root package (library modules whose root directory has no Go files, like `golang.org/x/mod`) retries once automatically: with `./...`, or with a package-level scan when `-scan module` |
 | `-govulncheck` | run this `govulncheck` binary instead of the built-in scanner |
 | `-v` | echo each command |
 
