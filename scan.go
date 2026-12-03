@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	vulnscan "golang.org/x/vuln/scan"
 )
@@ -22,9 +23,10 @@ import (
 // "finding" records (what matched in this build).
 
 type osvEntry struct {
-	ID       string      `json:"id"`
-	Summary  string      `json:"summary"`
-	Affected []osvAffect `json:"affected"`
+	ID        string      `json:"id"`
+	Summary   string      `json:"summary"`
+	Published time.Time   `json:"published"`
+	Affected  []osvAffect `json:"affected"`
 }
 
 type osvAffect struct {
@@ -336,10 +338,32 @@ type plan struct {
 	notes     []string
 }
 
+// planOpts holds the decisions that keep a planned fix from being applied.
+// Zero values mean no filtering.
+type planOpts struct {
+	all           bool
+	grace         time.Duration
+	ignoreModules map[string]bool
+	clock         func() time.Time
+}
+
+func (o planOpts) now() time.Time {
+	if o.clock != nil {
+		return o.clock()
+	}
+	return time.Now()
+}
+
 // buildPlan works out the smallest set of bumps that clears the findings: one
 // module bump per affected module, plus a toolchain bump for standard library
 // findings, each to the lowest fixed version above what the build uses.
 func buildPlan(s *scan, b *build, includeAll bool) *plan {
+	return planFixes(s, b, planOpts{all: includeAll})
+}
+
+// planFixes is buildPlan with the optional filters applied: -grace-days and
+// -ignore-modules both leave the advisory reported but skip its fix.
+func planFixes(s *scan, b *build, o planOpts) *plan {
 	p := &plan{}
 
 	// One bump per module has to clear every advisory for it, so keep the
@@ -349,9 +373,10 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 	osvs := map[string][]string{}
 	unfixable := map[string]bool{}
 	seen := map[string]bool{}
+	inGrace := map[string]bool{}
 
 	for _, f := range s.findings {
-		if !includeAll && !f.called() {
+		if !o.all && !f.called() {
 			if !seen[f.OSV] {
 				seen[f.OSV] = true
 				p.skipped++
@@ -369,6 +394,21 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 		if entry == nil {
 			unfixable[f.OSV] = true
 			continue
+		}
+		// An advisory published within the grace period is left alone: it is
+		// too young to trust, and may still be retracted. It stays reported.
+		if inGrace[f.OSV] {
+			continue
+		}
+		if o.grace > 0 && entry != nil && !entry.Published.IsZero() {
+			age := o.now().Sub(entry.Published)
+			if age >= 0 && age < o.grace {
+				inGrace[f.OSV] = true
+				p.notes = append(p.notes, fmt.Sprintf(
+					"%s: published %s ago, within the %s grace period; not fixed (-grace-days %d)",
+					f.OSV, ageString(age), ageString(o.grace), int(o.grace.Hours()/24)))
+				continue
+			}
 		}
 		mod, curRaw := b.affectedModule(f, entry)
 		if mod == "" {
@@ -405,6 +445,18 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 	for _, mod := range mods {
 		v := target[mod]
 		list := dedupe(osvs[mod])
+		// An ignored module is left at its current version; the advisory
+		// stays reported, so the build is not called clean.
+		if o.ignoreModules[mod] {
+			fix := "v" + v.String()
+			if mod == "stdlib" {
+				fix = "go" + v.String()
+			}
+			p.notes = append(p.notes, fmt.Sprintf(
+				"%s: ignored by -ignore-modules; the fix would be %s",
+				mod, fix))
+			continue
+		}
 		if mod == "stdlib" {
 			p.toolchain = &toolchainChange{
 				from: b.toolchainVersion(),
@@ -463,6 +515,15 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 	p.notes = append(p.notes, mainModuleAdvisories(s, b)...)
 	sort.Strings(p.notes)
 	return p
+}
+
+// ageString renders a duration for a note: whole days as days, anything else
+// as Go's duration format.
+func ageString(d time.Duration) string {
+	if d >= 24*time.Hour && d%(24*time.Hour) == 0 {
+		return fmt.Sprintf("%d days", int64(d/(24*time.Hour)))
+	}
+	return d.String()
 }
 
 // mainModuleAdvisories reports advisories whose affected module is the main

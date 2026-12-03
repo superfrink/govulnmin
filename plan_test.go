@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // events builds the range event list for one affected range.
@@ -561,5 +562,207 @@ func TestMainModuleAdvisoriesSkippedWithoutModulePath(t *testing.T) {
 	b := &build{modules: map[string]string{}, replaced: map[string]string{}}
 	if got := mainModuleAdvisories(s, b); got != nil {
 		t.Fatalf("no main module path, expected no notes, got %v", got)
+	}
+}
+
+// publishedEntry is an advisory like advisory(), with a published date set
+// relative to a fixed "now" so grace-period tests are deterministic.
+var graceNow = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
+func publishedEntry(id, pkg string, daysAgo float64) *osvEntry {
+	fixed := "0.4.0"
+	if pkg == "stdlib" {
+		// A fix above the test build's go1.25.0 toolchain.
+		fixed = "1.25.9"
+	}
+	e := advisory(id, pkg, "0", fixed)
+	e.Published = graceNow.Add(time.Duration(-daysAgo * float64(24*time.Hour)))
+	return e
+}
+
+func graceScan(id, pkg string, daysAgo float64) (*scan, *osvEntry) {
+	e := publishedEntry(id, pkg, daysAgo)
+	s := &scan{
+		entries:  map[string]*osvEntry{id: e},
+		findings: []finding{calledFinding(id, pkg, "v0.1.0", "A")},
+	}
+	return s, e
+}
+
+func graceOpts(grace time.Duration, ignore ...string) planOpts {
+	m := map[string]bool{}
+	for _, i := range ignore {
+		m[i] = true
+	}
+	return planOpts{all: true, grace: grace, ignoreModules: m, clock: func() time.Time { return graceNow }}
+}
+
+// An advisory published within the grace period is reported but not fixed.
+func TestGracePeriodDefersYoungAdvisory(t *testing.T) {
+	s, _ := graceScan("GO-TEST-0030", "example.com/dep", 2)
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := planFixes(s, b, graceOpts(7*24*time.Hour))
+	if len(p.modules) != 0 {
+		t.Errorf("got %d module changes, want 0: %+v", len(p.modules), p.modules)
+	}
+	// The advisory stays reported: grace is a courtesy, not a hole.
+	if p.findings != 1 {
+		t.Errorf("findings = %d, want 1", p.findings)
+	}
+	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "grace period") {
+		t.Errorf("notes = %v, want one grace-period note", p.notes)
+	}
+}
+
+// An advisory published exactly grace days ago is out of the window: the
+// window is [published, published+grace).
+func TestGracePeriodBoundaryIsOutOfGrace(t *testing.T) {
+	s, _ := graceScan("GO-TEST-0031", "example.com/dep", 7)
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := planFixes(s, b, graceOpts(7*24*time.Hour))
+	if len(p.modules) != 1 || p.modules[0].to != "v0.4.0" {
+		t.Errorf("plan = %+v, want the bump at exactly the boundary", p.modules)
+	}
+	if len(p.notes) != 0 {
+		t.Errorf("notes = %v, want none", p.notes)
+	}
+}
+
+// An advisory older than the grace period is fixed as usual.
+func TestGracePeriodAgedAdvisoryStillBumped(t *testing.T) {
+	s, _ := graceScan("GO-TEST-0032", "example.com/dep", 10)
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := planFixes(s, b, graceOpts(7*24*time.Hour))
+	if len(p.modules) != 1 || p.modules[0].to != "v0.4.0" {
+		t.Errorf("plan = %+v, want the bump", p.modules)
+	}
+}
+
+// A young standard library advisory defers the toolchain bump too.
+func TestGracePeriodSkipsToolchain(t *testing.T) {
+	s, _ := graceScan("GO-TEST-0033", "stdlib", 1)
+	b := testBuild()
+	b.toolchainVersion()
+
+	p := planFixes(s, b, graceOpts(7*24*time.Hour))
+	if p.toolchain != nil {
+		t.Errorf("toolchain change = %+v, want none", p.toolchain)
+	}
+	if p.findings != 1 || len(p.notes) != 1 {
+		t.Errorf("findings = %d, notes = %v, want 1 and one grace note", p.findings, p.notes)
+	}
+}
+
+// An advisory with no published date is never deferred: absent data must not
+// silently suppress a fix.
+func TestGracePeriodNeedsAPublishedDate(t *testing.T) {
+	s, e := graceScan("GO-TEST-0034", "example.com/dep", 2)
+	e.Published = time.Time{}
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := planFixes(s, b, graceOpts(7*24*time.Hour))
+	if len(p.modules) != 1 {
+		t.Errorf("plan = %+v, want the bump despite the missing date", p.modules)
+	}
+}
+
+// A listed module is left at its current version, with a note saying what the
+// fix would have been.
+func TestIgnoreModulesSkipsBump(t *testing.T) {
+	s, _ := graceScan("GO-TEST-0035", "example.com/dep", 30)
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := planFixes(s, b, graceOpts(0, "example.com/dep"))
+	if len(p.modules) != 0 {
+		t.Errorf("got module changes %+v, want none", p.modules)
+	}
+	if p.findings != 1 {
+		t.Errorf("findings = %d, want 1: the advisory is still reported", p.findings)
+	}
+	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "ignored by -ignore-modules") ||
+		!strings.Contains(p.notes[0], "v0.4.0") {
+		t.Errorf("notes = %v, want one ignore note naming the skipped fix", p.notes)
+	}
+}
+
+// Only the listed modules are ignored; the rest are fixed as usual.
+func TestIgnoreModulesLeavesOthersAlone(t *testing.T) {
+	s := &scan{entries: map[string]*osvEntry{}}
+	s.entries["GO-TEST-0036"] = advisory("GO-TEST-0036", "example.com/dep", "0", "0.4.0")
+	s.entries["GO-TEST-0037"] = advisory("GO-TEST-0037", "example.com/other", "0", "1.2.0")
+	s.findings = []finding{
+		calledFinding("GO-TEST-0036", "example.com/dep", "v0.1.0", "A"),
+		calledFinding("GO-TEST-0037", "example.com/other", "v1.0.0", "B"),
+	}
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+	b.modules["example.com/other"] = "v1.0.0"
+
+	p := planFixes(s, b, graceOpts(0, "example.com/dep"))
+	if len(p.modules) != 1 || p.modules[0].module != "example.com/other" {
+		t.Errorf("modules = %+v, want only example.com/other", p.modules)
+	}
+}
+
+// "stdlib" in the ignore list skips the toolchain bump.
+func TestIgnoreModulesSkipsToolchain(t *testing.T) {
+	s, _ := graceScan("GO-TEST-0038", "stdlib", 30)
+	b := testBuild()
+
+	p := planFixes(s, b, graceOpts(0, "stdlib"))
+	if p.toolchain != nil {
+		t.Errorf("toolchain change = %+v, want none", p.toolchain)
+	}
+	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "ignored by -ignore-modules") {
+		t.Errorf("notes = %v, want one ignore note", p.notes)
+	}
+}
+
+// The grace note appears once per advisory even when govulncheck reports the
+// advisory through several call paths.
+func TestGracePeriodNoteAppearsOncePerAdvisory(t *testing.T) {
+	s := &scan{entries: map[string]*osvEntry{}}
+	e := publishedEntry("GO-TEST-0039", "example.com/dep", 2)
+	s.entries["GO-TEST-0039"] = e
+	s.findings = []finding{
+		calledFinding("GO-TEST-0039", "example.com/dep", "v0.1.0", "A"),
+		calledFinding("GO-TEST-0039", "example.com/dep", "v0.1.0", "B"),
+	}
+	b := testBuild()
+	b.modules["example.com/dep"] = "v0.1.0"
+
+	p := planFixes(s, b, graceOpts(7*24*time.Hour))
+	if len(p.notes) != 1 {
+		t.Errorf("notes = %v, want exactly one", p.notes)
+	}
+}
+
+// The "no change made" message names the new flags when they exclude every
+// fix the scan found.
+func TestExcludedFlagsNamesTheNewFlags(t *testing.T) {
+	cases := []struct {
+		o    options
+		want string
+	}{
+		{options{}, ""},
+		{options{noModules: true}, "-no-modules"},
+		{options{noModules: true, noToolchain: true}, "-no-modules and -no-toolchain"},
+		{options{grace: 7 * 24 * time.Hour}, "-grace-days"},
+		{options{ignoreModules: map[string]bool{"example.com/dep": true}}, "-ignore-modules"},
+		{options{noModules: true, grace: 24 * time.Hour, ignoreModules: map[string]bool{"m": true}},
+			"-no-modules and -grace-days and -ignore-modules"},
+	}
+	for _, c := range cases {
+		if got := excludedFlags(c.o); got != c.want {
+			t.Errorf("excludedFlags(%+v) = %q, want %q", c.o, got, c.want)
+		}
 	}
 }

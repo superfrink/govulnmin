@@ -90,6 +90,8 @@ Flags:
 | `-all` | also fix findings without a call path; the default matches `govulncheck` and only fixes findings it can trace to a call |
 | `-no-modules` | leave module versions alone |
 | `-no-toolchain` | leave the go and toolchain directives alone |
+| `-grace-days n` | do not fix advisories published within the last n days: too young to trust, and an advisory is occasionally retracted hours after publication. The advisory is still reported (with a `note:` line) and the exit status is still 1, so grace is a courtesy, not a hole — the same idea as `govulnselfcheck`'s grace period and [golang/go#56157](https://github.com/golang/go/issues/56157). An advisory with no published date is never deferred |
+| `-ignore-modules m1,m2` | leave these modules at their current versions; repeatable. The advisory stays reported with a `note:` line naming the version the fix would have been. `stdlib` in the list skips the toolchain bump |
 | `-dir` | module directory (default `.`) |
 | `-scan` | scan level for the built-in scanner: `symbol` (default), `package` or `module`. Lower levels use less memory and find less: a package or module scan reports no call paths, so `-all` is needed to fix what they find. A scan that cannot load the root package (library modules whose root directory has no Go files, like `golang.org/x/mod`) retries once automatically: with `./...`, or with a package-level scan when `-scan module` |
 | `-govulncheck` | run this `govulncheck` binary instead of the built-in scanner |
@@ -100,12 +102,12 @@ Flags:
 | code | meaning |
 | --- | --- |
 | `0` | nothing to do, or the fixes were applied and the rescan came back clean |
-| `1` | advisories remain: a dry run with work to do, an advisory with no applicable fix, every fix excluded by `-no-modules` or `-no-toolchain`, or a finding that survived the fix |
+| `1` | advisories remain: a dry run with work to do, an advisory with no applicable fix, every fix excluded by `-no-modules`, `-no-toolchain`, `-grace-days` or `-ignore-modules`, or a finding that survived the fix |
 | `2` | error: bad flags, a failed scan, a failed `go get` or `go mod tidy`, or a failed build or test |
 
 Exit 2 is a tool-level error, so it never means "nothing happened". A failed build or test leaves the tree modified; see below.
 
-When the plan comes out empty, the message says which kind of empty it is. `no fix available: no released version clears these advisories` means the fix is in nobody's hands yet. `no change made: -no-modules excluded every fix the scan found` means a flag you passed took the fixes away, and names it. Both exit 1, because either way the build is still affected.
+When the plan comes out empty, the message says which kind of empty it is. `no fix available: no released version clears these advisories` means the fix is in nobody's hands yet. `no change made: -no-modules excluded every fix the scan found` means a flag you passed took the fixes away, and names all of them. Both exit 1, because either way the build is still affected.
 
 ## When the build or the tests fail
 

@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 const usage = `govulnmin - minimal-fix Go vulnerabilities
@@ -32,6 +33,13 @@ flags:
                   govulncheck: only findings with a call path)
   -no-modules     do not touch module versions
   -no-toolchain   do not touch the go/toolchain directives
+  -grace-days n   do not fix advisories published within the last n days;
+                  they are reported and keep the exit status at 1, but the
+                  version bump is skipped (idea and name after
+                  govulncheck issue 56157 and govulnselfcheck's grace period)
+  -ignore-modules m  comma-separated module paths whose versions are left
+                  alone; repeatable. "stdlib" skips the toolchain bump.
+                  Affected advisories stay reported.
   -dir string     module directory (default ".")
   -scan level     scan level for the built-in scanner: symbol (default),
                   package, or module. Lower levels use less memory and find
@@ -63,6 +71,8 @@ func run(args []string) int {
 	noModules := fs.Bool("no-modules", false, "skip module fixes")
 	noToolchain := fs.Bool("no-toolchain", false, "skip toolchain fixes")
 	dir := fs.String("dir", ".", "module directory")
+	graceDays := fs.Int("grace-days", 0, "skip fixes for advisories published within the last n days")
+	ignoreList := fs.String("ignore-modules", "", "comma-separated module paths to leave untouched (repeatable)")
 	scan := fs.String("scan", "", "scan level for the built-in scanner: symbol, package, or module (default symbol)")
 	gvc := fs.String("govulncheck", "", "govulncheck binary")
 	verbose := fs.Bool("v", false, "verbose")
@@ -82,16 +92,28 @@ func run(args []string) int {
 		fmt.Fprintf(errW, "govulnmin: -scan must be symbol, package, or module, not %q\n", *scan)
 		return 2
 	}
+	if *graceDays < 0 {
+		fmt.Fprintln(errW, "govulnmin: -grace-days cannot be negative")
+		return 2
+	}
+	ignoreModules := map[string]bool{}
+	for _, part := range strings.Split(*ignoreList, ",") {
+		if m := strings.TrimSpace(part); m != "" {
+			ignoreModules[m] = true
+		}
+	}
 
 	r := &runner{dir: *dir, verbose: *verbose}
 	code, err := fix(r, options{
-		dryRun:      *dryRun,
-		all:         *all,
-		noModules:   *noModules,
-		noToolchain: *noToolchain,
-		govulncheck: *gvc,
-		scan:        *scan,
-		pkgs:        pkgs,
+		dryRun:        *dryRun,
+		all:           *all,
+		noModules:     *noModules,
+		noToolchain:   *noToolchain,
+		grace:         time.Duration(*graceDays) * 24 * time.Hour,
+		ignoreModules: ignoreModules,
+		govulncheck:   *gvc,
+		scan:          *scan,
+		pkgs:          pkgs,
 	})
 	if err != nil {
 		fmt.Fprintf(errW, "govulnmin: %v\n", err)
@@ -103,13 +125,15 @@ func run(args []string) int {
 }
 
 type options struct {
-	dryRun      bool
-	all         bool
-	noModules   bool
-	noToolchain bool
-	govulncheck string
-	scan        string
-	pkgs        []string
+	dryRun        bool
+	all           bool
+	noModules     bool
+	noToolchain   bool
+	grace         time.Duration
+	ignoreModules map[string]bool
+	govulncheck   string
+	scan          string
+	pkgs          []string
 }
 
 func fix(r *runner, o options) (int, error) {
@@ -127,7 +151,11 @@ func fix(r *runner, o options) (int, error) {
 		fmt.Fprintf(outW, "scanner: %s\n", s.scanner)
 	}
 
-	p := buildPlan(s, b, o.all)
+	p := planFixes(s, b, planOpts{
+		all:           o.all,
+		grace:         o.grace,
+		ignoreModules: o.ignoreModules,
+	})
 	if !o.all && p.skipped > 0 {
 		p.notes = append(p.notes,
 			fmt.Sprintf("%d advisory(s) have no call path in this build; -all would include them",
@@ -185,14 +213,20 @@ func fix(r *runner, o options) (int, error) {
 // excludedFlags names the flags that removed a planned change, for the message
 // printed when they leave nothing to do.
 func excludedFlags(o options) string {
-	switch {
-	case o.noModules && o.noToolchain:
-		return "-no-modules and -no-toolchain"
-	case o.noModules:
-		return "-no-modules"
-	default:
-		return "-no-toolchain"
+	var parts []string
+	if o.noModules {
+		parts = append(parts, "-no-modules")
 	}
+	if o.noToolchain {
+		parts = append(parts, "-no-toolchain")
+	}
+	if o.grace > 0 {
+		parts = append(parts, "-grace-days")
+	}
+	if len(o.ignoreModules) > 0 {
+		parts = append(parts, "-ignore-modules")
+	}
+	return strings.Join(parts, " and ")
 }
 
 func apply(r *runner, p *plan) error {

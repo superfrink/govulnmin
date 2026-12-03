@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **New `-grace-days n` flag** skips the version bump for advisories published within the
+  last n days. A fresh advisory is the one most likely to be retracted hours later, and its
+  fix is the one least tested, so the plan leaves the module alone and prints a `note:` line
+  instead; the advisory is still counted and the exit status is still 1. The idea, name and
+  "grace is a courtesy, not a hole" semantics follow `govulnselfcheck`'s grace period and the
+  long-open [golang/go#56157](https://github.com/golang/go/issues/56157), which asked for the
+  same thing in `govulncheck` itself. An advisory whose OSV record has no published date is
+  never deferred.
+- **New `-ignore-modules` flag** leaves the named modules at their current versions,
+  repeatable and comma-separated. Each skipped module gets a `note:` line naming the version
+  the fix would have been; `stdlib` in the list skips the toolchain bump. Affected advisories
+  stay reported, so an ignored module still holds the exit status at 1.
+- The "no change made" message now names every flag that excluded the fixes, including the
+  two new ones.
+
 - **Advisories that affect the main module itself are now reported.** govulncheck
   excludes the main module from its findings, so scanning a library repo whose own
   `go.mod` version sits in an advisory range (gorilla/websocket at v1.5.3 against
