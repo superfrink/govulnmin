@@ -1,0 +1,12 @@
+warning: Could not find remote branch v1.33.0 to clone.
+fatal: Remote branch v1.33.0 not found in upstream origin
+## golang/protobuf @ v1.5.4 2026-12-03 04:56:34Z
+--- govulnmin run:
+scanning github.com/golang/protobuf with go1.26.0
+govulnmin: govulncheck failed: govulncheck: loading packages: 
+There are errors with the provided package patterns:
+
+-: no Go files in /tmp/pb
+
+For details on package patterns, see https://pkg.go.dev/cmd/go#hdr-Package_lists_and_patterns.
+EXIT=2

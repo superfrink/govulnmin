@@ -1,0 +1,16 @@
+## gin-gonic/gin  2026-12-03 04:24:49Z
+--- go.mod go/toolchain lines:
+go 1.26.0
+--- govulnmin run:
+scanning github.com/gin-gonic/gin with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (51 skipped; -all includes them)
+EXIT=0
+## gin-gonic/gin  2026-12-03 04:26:35Z
+--- go.mod go/toolchain lines:
+go 1.26.0
+--- govulnmin run:
+scanning github.com/gin-gonic/gin with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (51 skipped; -all includes them)
+EXIT=0

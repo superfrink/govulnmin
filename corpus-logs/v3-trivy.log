@@ -1,0 +1,12 @@
+## aquasecurity/trivy @ HEAD 2026-12-03 04:43:04Z
+--- go.mod head:
+module github.com/aquasecurity/trivy
+
+go 1.27.0
+
+require (
+--- govulnmin run:
+note: go list -m all failed, using the require lines in go.mod: exit status 1: go: go.mod requires go >= 1.27.0 (running go 1.26.0; GOTOOLCHAIN=go1.26.0)
+scanning github.com/aquasecurity/trivy with go1.26.0
+govulnmin: govulncheck failed: govulncheck: loading packages: err: exit status 1: stderr: go: go.mod requires go >= 1.27.0 (running go 1.26.0; GOTOOLCHAIN=go1.26.0)
+EXIT=2

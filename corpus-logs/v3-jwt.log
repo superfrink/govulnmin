@@ -1,0 +1,27 @@
+Note: switching to '5e00fbc8e7eb1af78d4a0ebce6ecf2394675bd99'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+## golang-jwt/jwt @ v5.0.0 2026-12-03 04:43:08Z
+--- go.mod head:
+module github.com/golang-jwt/jwt/v5
+
+go 1.18
+--- govulnmin run:
+scanning github.com/golang-jwt/jwt/v5 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

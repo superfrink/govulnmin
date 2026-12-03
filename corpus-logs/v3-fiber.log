@@ -1,0 +1,6 @@
+## gofiber/fiber @ HEAD 2026-12-03 04:56:19Z
+--- govulnmin run:
+scanning github.com/gofiber/fiber/v3 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

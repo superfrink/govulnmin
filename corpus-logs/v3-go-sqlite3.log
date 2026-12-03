@@ -1,0 +1,12 @@
+## mattn/go-sqlite3 @ HEAD 2026-12-03 04:42:41Z
+--- go.mod head:
+module github.com/mattn/go-sqlite3
+
+go 1.21
+
+retract (
+--- govulnmin run:
+scanning github.com/mattn/go-sqlite3 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

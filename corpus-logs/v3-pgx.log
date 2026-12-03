@@ -1,0 +1,12 @@
+## jackc/pgx @ HEAD 2026-12-03 04:41:12Z
+--- go.mod head:
+module github.com/jackc/pgx/v5
+
+go 1.25.0
+
+require (
+--- govulnmin run:
+scanning github.com/jackc/pgx/v5 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

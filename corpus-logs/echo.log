@@ -1,0 +1,10 @@
+fatal: Unable to read current working directory: No such file or directory
+fatal: remote helper 'https' aborted session
+## labstack/echo  2026-12-03 04:26:54Z
+--- go.mod go/toolchain lines:
+go 1.25.0
+--- govulnmin run:
+scanning github.com/labstack/echo/v5 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

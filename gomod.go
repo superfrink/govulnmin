@@ -61,7 +61,7 @@ func readBuild(r *runner) (*build, error) {
 		replaced: map[string]string{},
 	}
 	if b.goVer == "" {
-		return nil, fmt.Errorf("go.mod has no go directive")
+		return nil, fmt.Errorf("go.mod has no go directive; add one (for example \"go 1.24\") so the toolchain knows which language version to use")
 	}
 
 	if out, err := r.output("go", "env", "GOVERSION"); err == nil {

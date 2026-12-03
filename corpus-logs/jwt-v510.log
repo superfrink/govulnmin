@@ -1,0 +1,37 @@
+Note: switching to 'c776b83291a5326e18c2ae5f095809c7f45ed9d8'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+--- govulnmin -all on /tmp/corpus2/jwt-v510:
+scanning github.com/golang-jwt/jwt/v5 with go1.26.0
+scanner: govulncheck@v1.10.0
+48 advisory(s), 0 with a call path
+
+  toolchain  go1.26.0 -> go1.26.11  (GO-2026-4599, GO-2026-4600, GO-2026-4601 and 45 more)
+$ go mod edit -toolchain=go1.26.11
+$ go build ./...
+$ go test ./...
+2026/12/03 04:32:02 Listening...
+2026/12/03 04:32:02 Post "http://localhost:36393/authenticate": dial tcp: lookup localhost on 8.8.8.8:53: no such host
+FAIL	github.com/golang-jwt/jwt/v5	0.104s
+?   	github.com/golang-jwt/jwt/v5/cmd/jwt	[no test files]
+ok  	github.com/golang-jwt/jwt/v5/request	0.010s
+?   	github.com/golang-jwt/jwt/v5/test	[no test files]
+FAIL
+govulnmin: exit status 1
+
+the version bumps are still in go.mod; check the diff with "git diff go.mod go.sum"
+EXIT=2

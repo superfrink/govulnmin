@@ -1,0 +1,6 @@
+## google/uuid @ HEAD 2026-12-03 04:42:37Z
+--- go.mod head:
+module github.com/google/uuid
+--- govulnmin run:
+govulnmin: go.mod has no go directive
+EXIT=2

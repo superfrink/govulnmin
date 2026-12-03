@@ -1,0 +1,83 @@
+Note: switching to 'ce903f6d1d961af3a8602f2842c8b1c3fca58c4d'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+--- govulnmin -all on /tmp/corpus2/websocket-v153:
+scanning github.com/gorilla/websocket with go1.26.0
+scanner: govulncheck@v1.10.0
+48 advisory(s), 0 with a call path
+
+  toolchain  go1.26.0 -> go1.26.11  (GO-2026-4599, GO-2026-4600, GO-2026-4601 and 45 more)
+$ go mod edit -toolchain=go1.26.11
+$ go build ./...
+$ go test ./...
+ok  	github.com/gorilla/websocket	0.116s
+?   	github.com/gorilla/websocket/examples/autobahn	[no test files]
+?   	github.com/gorilla/websocket/examples/chat	[no test files]
+?   	github.com/gorilla/websocket/examples/command	[no test files]
+?   	github.com/gorilla/websocket/examples/filewatch	[no test files]
+rescanning
+  GO-2026-4599  module level  v1.26.1
+  GO-2026-4600  module level  v1.26.1
+  GO-2026-4601  module level  v1.26.1
+  GO-2026-4602  module level  v1.26.1
+  GO-2026-4603  module level  v1.26.1
+  GO-2026-4864  module level  v1.26.2
+  GO-2026-4865  module level  v1.26.2
+  GO-2026-4866  module level  v1.26.2
+  GO-2026-4869  module level  v1.26.2
+  GO-2026-4870  module level  v1.26.2
+  GO-2026-4918  module level  v1.26.3
+  GO-2026-4946  module level  v1.26.2
+  GO-2026-4947  module level  v1.26.2
+  GO-2026-4970  module level  v1.26.5
+  GO-2026-4971  module level  v1.26.3
+  GO-2026-4976  module level  v1.26.3
+  GO-2026-4977  module level  v1.26.3
+  GO-2026-4980  module level  v1.26.3
+  GO-2026-4981  module level  v1.26.3
+  GO-2026-4982  module level  v1.26.3
+  GO-2026-4986  module level  v1.26.3
+  GO-2026-5026  module level  v1.26.6
+  GO-2026-5037  module level  v1.26.4
+  GO-2026-5038  module level  v1.26.4
+  GO-2026-5039  module level  v1.26.4
+  GO-2026-5856  module level  v1.26.5
+  GO-2026-5942  module level  v1.26.6
+  GO-2026-5972  module level  v1.26.6
+  GO-2026-6088  module level  v1.26.6
+  GO-2026-6089  module level  v1.26.6
+  GO-2026-6090  module level  v1.26.6
+  GO-2026-6091  module level  v1.26.6
+  GO-2026-6218  module level  v1.26.6
+  GO-2026-6599  module level  v1.26.9
+  GO-2026-6600  module level  v1.26.9
+  GO-2026-6603  module level  v1.26.9
+  GO-2026-6604  module level  v1.26.9
+  GO-2026-6605  module level  v1.26.9
+  GO-2026-6607  module level  v1.26.9
+  GO-2026-6608  module level  v1.26.9
+  GO-2026-6609  module level  v1.26.9
+  GO-2026-6610  module level  v1.26.9
+  GO-2026-6611  module level  v1.26.9
+  GO-2026-6612  module level  v1.26.9
+  GO-2026-6613  module level  v1.26.9
+  GO-2026-6617  module level  v1.26.9
+  GO-2026-6809  module level  v1.26.10
+  GO-2026-6859  module level  v1.26.11
+
+48 advisory(s) remain
+EXIT=1

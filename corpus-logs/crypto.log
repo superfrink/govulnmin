@@ -1,0 +1,14 @@
+fatal: Unable to read current working directory: No such file or directory
+fatal: remote helper 'https' aborted session
+## golang/crypto  2026-12-03 04:26:57Z
+--- go.mod go/toolchain lines:
+go 1.26.0
+--- govulnmin run:
+scanning golang.org/x/crypto with go1.26.0
+govulnmin: govulncheck failed: govulncheck: loading packages: 
+There are errors with the provided package patterns:
+
+-: no Go files in /tmp/corpus/crypto
+
+For details on package patterns, see https://pkg.go.dev/cmd/go#hdr-Package_lists_and_patterns.
+EXIT=2

@@ -1,0 +1,12 @@
+## go-sql-driver/mysql @ HEAD 2026-12-03 04:42:40Z
+--- go.mod head:
+module github.com/go-sql-driver/mysql
+
+go 1.25.0
+
+require (
+--- govulnmin run:
+scanning github.com/go-sql-driver/mysql with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

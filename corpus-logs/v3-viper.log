@@ -1,0 +1,12 @@
+## spf13/viper @ HEAD 2026-12-03 04:41:09Z
+--- go.mod head:
+module github.com/spf13/viper
+
+go 1.23.0
+
+require (
+--- govulnmin run:
+scanning github.com/spf13/viper with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (51 skipped; -all includes them)
+EXIT=0

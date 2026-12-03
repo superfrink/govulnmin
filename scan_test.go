@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,13 +214,13 @@ func TestBuildPlanLeavesV0ToV1ToTheCaller(t *testing.T) {
 // The scanner is compiled in, so the argument list has to carry the directory
 // itself: nothing chdirs the caller's process.
 func TestScanArgs(t *testing.T) {
-	got := scanArgs("/tmp/mod", []string{"./..."})
+	got := scanArgs("/tmp/mod", "", []string{"./..."})
 	want := []string{"-json", "-C", "/tmp/mod", "./..."}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("scanArgs = %q, want %q", got, want)
 	}
 
-	if got := scanArgs("", []string{"./x"}); strings.Join(got, " ") != "-json ./x" {
+	if got := scanArgs("", "", []string{"./x"}); strings.Join(got, " ") != "-json ./x" {
 		t.Errorf("scanArgs with no dir = %q", got)
 	}
 }
@@ -228,7 +229,7 @@ func TestScanArgs(t *testing.T) {
 // silent fallback: -govulncheck is an override, not a hint.
 func TestScanVulnsExternalMissingBinary(t *testing.T) {
 	r := &runner{dir: t.TempDir()}
-	if _, err := scanVulns(r, "/nonexistent/govulncheck", []string{"./..."}); err == nil {
+	if _, err := scanVulns(r, "/nonexistent/govulncheck", "", []string{"./..."}); err == nil {
 		t.Fatal("expected an error for a missing binary")
 	} else if !strings.Contains(err.Error(), "govulncheck") {
 		t.Errorf("error = %v, want it to name govulncheck", err)
@@ -242,7 +243,7 @@ func TestEmbeddedScanFailureIsAnError(t *testing.T) {
 		t.Skip("runs the real scanner")
 	}
 	r := &runner{dir: t.TempDir()} // no go.mod here
-	if _, err := scanVulns(r, "", []string{"./..."}); err == nil {
+	if _, err := scanVulns(r, "", "", []string{"./..."}); err == nil {
 		t.Fatal("expected an error from a directory with no go.mod")
 	} else if !strings.Contains(err.Error(), "govulncheck failed") {
 		t.Errorf("error = %v, want it to name govulncheck", err)
@@ -264,7 +265,7 @@ func TestScanVulnsExternalToleratesExitThree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err := scanVulns(&runner{dir: dir}, bin, []string{"./..."})
+	s, err := scanVulns(&runner{dir: dir}, bin, "", []string{"./..."})
 	if err != nil {
 		t.Fatalf("exit 3 was treated as a failure: %v", err)
 	}
@@ -286,11 +287,98 @@ func TestScanVulnsExternalReportsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := scanVulns(&runner{dir: dir}, bin, []string{"./..."})
+	_, err := scanVulns(&runner{dir: dir}, bin, "", []string{"./..."})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
 	if !strings.Contains(err.Error(), "no go.mod file") {
 		t.Errorf("error = %v, want the scanner's own message", err)
+	}
+}
+
+func TestScanArgsWithLevel(t *testing.T) {
+	got := scanArgs("/tmp/mod", "module", []string{"./..."})
+	want := []string{"-json", "-scan", "module", "-C", "/tmp/mod", "./..."}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("scanArgs = %q, want %q", got, want)
+	}
+	if got := scanArgs("", "", []string{"./x"}); strings.Join(got, " ") != "-json ./x" {
+		t.Errorf("scanArgs with no dir and no level = %q", got)
+	}
+}
+
+func TestScanFallback(t *testing.T) {
+	noGoFiles := errors.New("govulncheck failed: -: no Go files in /tmp/corpus/x")
+
+	// A package pattern that points at an empty root retries with ./... .
+	retry, ok := patternFallback([]string{"."}, noGoFiles)
+	if !ok || strings.Join(retry.pkgs, " ") != "./..." {
+		t.Errorf("patternFallback(.) = %v %v, want ./...", retry, ok)
+	}
+	// A module-level scan takes no patterns at all: the retry drops to a
+	// package-level scan, which reports no call paths the same way.
+	retry, ok = scanFallback("module", []string{"./..."}, noGoFiles)
+	if !ok || retry.level != "package" || strings.Join(retry.pkgs, " ") != "./..." {
+		t.Errorf("scanFallback(module) = %v %v, want package ./...", retry, ok)
+	}
+	// Other errors are never retried: a retry would just fail the same way.
+	if _, ok := patternFallback([]string{"."}, errors.New("no go.mod file")); ok {
+		t.Error("patternFallback retried an unrelated error")
+	}
+	if _, ok := scanFallback("", []string{"./..."}, noGoFiles); ok {
+		t.Error("scanFallback retried a scan that already used ./...")
+	}
+	if _, ok := scanFallback("package", []string{"./..."}, noGoFiles); ok {
+		t.Error("scanFallback retried a package-level scan")
+	}
+}
+
+// The external retry only helps a wrapper that passes its arguments through,
+// so the fake scanner fails until it is handed ./... .
+func TestScanVulnsExternalRetriesWithDotSlashDotDotSlash(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs /bin/sh")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "govulncheck")
+	script := `#!/bin/sh
+for a in "$@"; do
+  if [ "$a" = "./..." ]; then
+    echo '{"finding":{"osv":"GO-TEST"}}'
+    exit 0
+  fi
+done
+echo "no Go files in ` + dir + `" >&2
+exit 1
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := scanVulns(&runner{dir: dir, verbose: true}, bin, "", []string{"."})
+	if err != nil {
+		t.Fatalf("retry did not happen: %v", err)
+	}
+	if len(s.findings) != 1 {
+		t.Errorf("got %d findings, want 1", len(s.findings))
+	}
+}
+
+func TestFriendlyScanError(t *testing.T) {
+	err := friendlyScanError("go: go.mod requires go >= 1.27.0 (running go 1.26.0; GOTOOLCHAIN=go1.26.0)")
+	if !strings.Contains(err.Error(), "requires go >= 1.27.0 but the scanner runs go 1.26.0") ||
+		!strings.Contains(err.Error(), "GOTOOLCHAIN=go1.27.0") {
+		t.Errorf("friendlyScanError(toolchain) = %v", err)
+	}
+
+	err = friendlyScanError("patterns are not accepted for module only scanning")
+	if !strings.Contains(err.Error(), "must pass its arguments through") {
+		t.Errorf("friendlyScanError(patterns) = %v", err)
+	}
+
+	// Anything else keeps the scanner's own words.
+	err = friendlyScanError("no go.mod file")
+	if !strings.Contains(err.Error(), "govulncheck failed: no go.mod file") {
+		t.Errorf("friendlyScanError(other) = %v", err)
 	}
 }

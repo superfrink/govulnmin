@@ -33,6 +33,10 @@ flags:
   -no-modules     do not touch module versions
   -no-toolchain   do not touch the go/toolchain directives
   -dir string     module directory (default ".")
+  -scan level     scan level for the built-in scanner: symbol (default),
+                  package, or module. Lower levels use less memory and find
+                  fewer things: a package or module scan reports no call
+                  paths, so -all is needed to fix what they find.
   -govulncheck s  external govulncheck binary to run instead of the scanner
                   built into this binary
   -v              echo each command
@@ -59,6 +63,7 @@ func run(args []string) int {
 	noModules := fs.Bool("no-modules", false, "skip module fixes")
 	noToolchain := fs.Bool("no-toolchain", false, "skip toolchain fixes")
 	dir := fs.String("dir", ".", "module directory")
+	scan := fs.String("scan", "", "scan level for the built-in scanner: symbol, package, or module (default symbol)")
 	gvc := fs.String("govulncheck", "", "govulncheck binary")
 	verbose := fs.Bool("v", false, "verbose")
 	if err := fs.Parse(args); err != nil {
@@ -71,6 +76,12 @@ func run(args []string) int {
 	if len(pkgs) == 0 {
 		pkgs = []string{"./..."}
 	}
+	switch *scan {
+	case "", "symbol", "package", "module":
+	default:
+		fmt.Fprintf(errW, "govulnmin: -scan must be symbol, package, or module, not %q\n", *scan)
+		return 2
+	}
 
 	r := &runner{dir: *dir, verbose: *verbose}
 	code, err := fix(r, options{
@@ -79,6 +90,7 @@ func run(args []string) int {
 		noModules:   *noModules,
 		noToolchain: *noToolchain,
 		govulncheck: *gvc,
+		scan:        *scan,
 		pkgs:        pkgs,
 	})
 	if err != nil {
@@ -96,6 +108,7 @@ type options struct {
 	noModules   bool
 	noToolchain bool
 	govulncheck string
+	scan        string
 	pkgs        []string
 }
 
@@ -106,7 +119,7 @@ func fix(r *runner, o options) (int, error) {
 	}
 
 	fmt.Fprintf(outW, "scanning %s with %s\n", b.path, b.toolchainVersion())
-	s, err := scanVulns(r, o.govulncheck, o.pkgs)
+	s, err := scanVulns(r, o.govulncheck, o.scan, o.pkgs)
 	if err != nil {
 		return 2, err
 	}
@@ -216,7 +229,7 @@ func verify(r *runner, o options) (int, error) {
 	}
 
 	fmt.Fprintln(outW, "rescanning")
-	s, err := scanVulns(r, o.govulncheck, o.pkgs)
+	s, err := scanVulns(r, o.govulncheck, o.scan, o.pkgs)
 	if err != nil {
 		return 2, err
 	}

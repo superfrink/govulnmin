@@ -1,0 +1,6 @@
+## Masterminds/sprig @ HEAD 2026-12-03 04:56:28Z
+--- govulnmin run:
+scanning github.com/Masterminds/sprig/v3 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (67 skipped; -all includes them)
+EXIT=0

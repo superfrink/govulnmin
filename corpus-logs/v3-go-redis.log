@@ -1,0 +1,29 @@
+Note: switching to 'd43a9fa887d9284ba42fcd46d46e97c56b34e132'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+## redis/go-redis @ v9.5.1 2026-12-03 04:41:16Z
+--- go.mod head:
+module github.com/redis/go-redis/v9
+
+go 1.18
+
+require (
+--- govulnmin run:
+scanning github.com/redis/go-redis/v9 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

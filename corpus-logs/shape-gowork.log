@@ -1,0 +1,4 @@
+go: creating new go.mod: module example.com/lib
+--- govulnmin  on /tmp/corpus2/shape-gowork:
+govulnmin: reading go.mod: exit status 1: go: go.mod file not found in current directory or any parent directory; see 'go help modules'
+EXIT=2

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -92,33 +93,117 @@ type scanMsg struct {
 // it runs that govulncheck; otherwise the scanner compiled into this binary
 // runs in-process, so a scan needs no govulncheck on PATH, no download and no
 // "go run": the version that scans is the version fixed in go.mod.
-func scanVulns(r *runner, bin string, pkgs []string) (*scan, error) {
+func scanVulns(r *runner, bin string, level string, pkgs []string) (*scan, error) {
 	if bin != "" {
-		return scanVulnsExternal(r, bin, pkgs)
+		s, err := scanVulnsExternal(r, bin, pkgs)
+		if err == nil {
+			return s, nil
+		}
+		// An external wrapper decides its own flags, so a module-level
+		// retry cannot be ordered from here; but a wrapper that passes its
+		// arguments through does accept different package patterns.
+		if retry, ok := patternFallback(pkgs, err); ok {
+			r.note("scan failed, retrying with %s: %v", strings.Join(retry.pkgs, " "), err)
+			return scanVulnsExternal(r, bin, retry.pkgs)
+		}
+		return nil, err
 	}
-	return scanVulnsEmbedded(r, pkgs)
+	s, err := scanVulnsEmbedded(r, level, pkgs)
+	if err == nil {
+		return s, nil
+	}
+	if retry, ok := scanFallback(level, pkgs, err); ok {
+		r.note("scan failed, retrying with -scan %s %s: %v", retry.level, strings.Join(retry.pkgs, " "), err)
+		return scanVulnsEmbedded(r, retry.level, retry.pkgs)
+	}
+	return nil, err
 }
 
-// scanArgs is the govulncheck command line for a directory and set of
-// packages. -C is govulncheck's "change to dir first", which is what makes an
-// in-process scan look at the same module an external one would.
-func scanArgs(dir string, pkgs []string) []string {
+// scanRetry is a second attempt at a scan that failed to load packages.
+type scanRetry struct {
+	level string
+	pkgs  []string
+}
+
+// patternFallback retries a failed scan with explicit ./... packages. The
+// corpus runs found this shape often: library modules whose root directory
+// has no Go files (golang.org/x/mod, x/crypto, google/uuid, and more), which
+// fail when the scanner is pointed at a single package.
+func patternFallback(pkgs []string, err error) (scanRetry, bool) {
+	if !isNoGoFiles(err) || samePkgs(pkgs, []string{"./..."}) {
+		return scanRetry{}, false
+	}
+	return scanRetry{pkgs: []string{"./..."}}, true
+}
+
+// scanFallback is the embedded-scanner version. A module-level scan accepts
+// no patterns at all and loads only the root package, so it cannot be saved
+// by different packages; dropping to a package-level scan does work and, like
+// a module scan, reports no call paths.
+func scanFallback(level string, pkgs []string, err error) (scanRetry, bool) {
+	if !isNoGoFiles(err) {
+		return scanRetry{}, false
+	}
+	if level == "module" {
+		return scanRetry{level: "package", pkgs: []string{"./..."}}, true
+	}
+	if level == "" && !samePkgs(pkgs, []string{"./..."}) {
+		return scanRetry{pkgs: []string{"./..."}}, true
+	}
+	return scanRetry{}, false
+}
+
+// isNoGoFiles reports whether err is govulncheck failing to load a package
+// because its directory holds no Go files.
+func isNoGoFiles(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no Go files in ")
+}
+
+func samePkgs(a, b []string) bool {
+	return strings.Join(a, " ") == strings.Join(b, " ")
+}
+
+// friendlyScanError rewrites scanner failures that have an obvious cause the
+// caller can act on. Everything else comes back as govulncheck wrote it.
+func friendlyScanError(msg string) error {
+	// go list refuses a module whose go directive needs a newer toolchain
+	// than the one running. Tell the caller how to get one.
+	if m := toolchainMismatch.FindStringSubmatch(msg); m != nil {
+		return fmt.Errorf("this module requires go >= %s but the scanner runs go %s; rerun with a newer toolchain, for example GOTOOLCHAIN=go%s", m[1], m[2], m[1])
+	}
+	// A wrapper that drops its arguments makes govulncheck scan with no
+	// package pattern, which a module-level scan then rejects.
+	if strings.Contains(msg, "patterns are not accepted for module only scanning") {
+		return fmt.Errorf("govulncheck rejected the package patterns; a -govulncheck wrapper must pass its arguments through (\"$@\"), and a module-level scan accepts no patterns at all")
+	}
+	return fmt.Errorf("govulncheck failed: %s", firstLines(msg, 20))
+}
+
+var toolchainMismatch = regexp.MustCompile(`requires go >= (\d+\.\d+\.\d+) \(running go ([\d.]+)`)
+
+func scanArgs(dir, level string, pkgs []string) []string {
 	args := []string{"-json"}
+	if level != "" {
+		args = append(args, "-scan", level)
+	}
 	if dir != "" {
 		args = append(args, "-C", dir)
 	}
 	return append(args, pkgs...)
 }
 
+// scanArgs is the govulncheck command line for a directory and set of
+// packages. -C is govulncheck's "change to dir first", which is what makes an
+// in-process scan look at the same module an external one would.
 // scanVulnsEmbedded runs the scanner in this process. Findings are not an
 // error: in JSON mode govulncheck reports them in the stream and exits 0, so
 // only a real failure comes back as an error.
-func scanVulnsEmbedded(r *runner, pkgs []string) (*scan, error) {
+func scanVulnsEmbedded(r *runner, level string, pkgs []string) (*scan, error) {
 	if r.verbose {
 		r.note("scanning with the built-in scanner")
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := vulnscan.Command(context.Background(), scanArgs(r.dir, pkgs)...)
+	cmd := vulnscan.Command(context.Background(), scanArgs(r.dir, level, pkgs)...)
 	cmd.Env = os.Environ()
 	// govulncheck asks "go env GOVERSION" to learn which Go it is scanning,
 	// and that child runs in the caller's directory, not the module's. When
@@ -143,7 +228,7 @@ func scanVulnsEmbedded(r *runner, pkgs []string) (*scan, error) {
 			if msg == "" {
 				msg = err.Error()
 			}
-			return nil, fmt.Errorf("govulncheck failed: %s", firstLines(msg, 20))
+			return nil, friendlyScanError(msg)
 		}
 	}
 	return parseScan(bytes.NewReader(stdout.Bytes()))
@@ -189,7 +274,7 @@ func scanVulnsExternal(r *runner, bin string, pkgs []string) (*scan, error) {
 			if msg == "" {
 				msg = err.Error()
 			}
-			return nil, fmt.Errorf("govulncheck failed: %s", firstLines(msg, 20))
+			return nil, friendlyScanError(msg)
 		}
 	}
 	return s, nil

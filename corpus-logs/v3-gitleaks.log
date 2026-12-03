@@ -1,0 +1,12 @@
+## gitleaks/gitleaks @ HEAD 2026-12-03 04:42:42Z
+--- go.mod head:
+module github.com/zricethezav/gitleaks/v8
+
+go 1.24.11
+
+require (
+--- govulnmin run:
+scanning github.com/zricethezav/gitleaks/v8 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (73 skipped; -all includes them)
+EXIT=0

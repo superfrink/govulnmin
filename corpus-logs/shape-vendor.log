@@ -1,0 +1,6 @@
+go: no dependencies to vendor
+--- govulnmin  on /tmp/corpus2/shape-vendor:
+scanning github.com/golang-jwt/jwt/v5 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

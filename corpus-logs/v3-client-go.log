@@ -1,0 +1,29 @@
+Note: switching to 'fb8b7346aacefea5ee2ab2e234afc4451c90c435'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+## kubernetes/client-go @ v0.29.0 2026-12-03 04:41:18Z
+--- go.mod head:
+// This is a generated file. Do not edit directly.
+
+module k8s.io/client-go
+
+go 1.21
+--- govulnmin run:
+scanning k8s.io/client-go with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (48 skipped; -all includes them)
+EXIT=0

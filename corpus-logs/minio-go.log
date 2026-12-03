@@ -1,0 +1,10 @@
+fatal: Unable to read current working directory: No such file or directory
+fatal: remote helper 'https' aborted session
+## minio/minio-go  2026-12-03 04:27:00Z
+--- go.mod go/toolchain lines:
+go 1.26.0
+--- govulnmin run:
+scanning github.com/minio/minio-go/v7 with go1.26.0
+scanner: govulncheck@v1.10.0
+clean: no advisories with a call path (52 skipped; -all includes them)
+EXIT=0

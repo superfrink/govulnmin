@@ -1,0 +1,16 @@
+## coreos/go-oidc @ HEAD 2026-12-03 04:43:07Z
+--- go.mod head:
+module github.com/coreos/go-oidc/v3
+
+go 1.25.0
+
+require (
+--- govulnmin run:
+scanning github.com/coreos/go-oidc/v3 with go1.26.0
+govulnmin: govulncheck failed: govulncheck: loading packages: 
+There are errors with the provided package patterns:
+
+-: no Go files in /tmp/corpus3/go-oidc
+
+For details on package patterns, see https://pkg.go.dev/cmd/go#hdr-Package_lists_and_patterns.
+EXIT=2

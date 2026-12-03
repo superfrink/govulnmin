@@ -1,0 +1,16 @@
+## grpc-ecosystem/grpc-gateway @ HEAD 2026-12-03 04:43:05Z
+--- go.mod head:
+module github.com/grpc-ecosystem/grpc-gateway/v2
+
+go 1.26.0
+
+require (
+--- govulnmin run:
+scanning github.com/grpc-ecosystem/grpc-gateway/v2 with go1.26.0
+govulnmin: govulncheck failed: govulncheck: loading packages: 
+There are errors with the provided package patterns:
+
+-: no Go files in /tmp/corpus3/grpc-gateway
+
+For details on package patterns, see https://pkg.go.dev/cmd/go#hdr-Package_lists_and_patterns.
+EXIT=2
