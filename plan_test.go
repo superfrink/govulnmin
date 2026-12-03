@@ -509,3 +509,57 @@ func TestComparePreOrdering(t *testing.T) {
 		}
 	}
 }
+
+// The main module is invisible to govulncheck's findings, so advisories that
+// affect this very module must surface as notes instead of being dropped.
+func TestMainModuleAdvisoriesBecomeNotes(t *testing.T) {
+	s := &scan{entries: map[string]*osvEntry{
+		"GO-2026-0001": ranged("GO-2026-0001", "example.com/m", []map[string]string{{"introduced": "0", "fixed": "1.2.3"}}),
+		"GO-2026-0002": ranged("GO-2026-0002", "example.com/other", []map[string]string{{"introduced": "0", "fixed": "1.0.0"}}),
+	}}
+	b := &build{path: "example.com/m", modules: map[string]string{}, replaced: map[string]string{}}
+	p := buildPlan(s, b, true)
+	joined := strings.Join(p.notes, "\n")
+	if !strings.Contains(joined, "GO-2026-0001: the main module itself is affected") {
+		t.Fatalf("expected a main-module note for GO-2026-0001, got notes:\n%s", joined)
+	}
+	if strings.Contains(joined, "GO-2026-0002: the main module") {
+		t.Fatalf("an advisory about another module must not be a main-module note:\n%s", joined)
+	}
+	if strings.Contains(joined, "example.com/m: no fixed version") {
+		t.Fatalf("the main-module advisory must not fall through to the no-fix note:\n%s", joined)
+	}
+}
+
+func TestMainModuleAdvisoriesAreSortedAndNoneIsEmpty(t *testing.T) {
+	s := &scan{entries: map[string]*osvEntry{
+		"GO-2026-0009": ranged("GO-2026-0009", "example.com/m", []map[string]string{{"introduced": "0", "fixed": "2.0.0"}}),
+		"GO-2026-0001": ranged("GO-2026-0001", "example.com/m", []map[string]string{{"introduced": "1.0.0"}}),
+		"GO-2026-0005": ranged("GO-2026-0005", "example.com/m", []map[string]string{{"introduced": "0", "last_affected": "1.5.0"}}),
+	}}
+	b := &build{path: "example.com/m", modules: map[string]string{}, replaced: map[string]string{}}
+	got := mainModuleAdvisories(s, b)
+	want := []string{
+		"GO-2026-0001: the main module itself is affected by this advisory; a dependency bump cannot fix it, release a new version of example.com/m instead",
+		"GO-2026-0005: the main module itself is affected by this advisory; a dependency bump cannot fix it, release a new version of example.com/m instead",
+		"GO-2026-0009: the main module itself is affected by this advisory; a dependency bump cannot fix it, release a new version of example.com/m instead",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d notes, want %d: %v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("note %d:\n got %q\nwant %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestMainModuleAdvisoriesSkippedWithoutModulePath(t *testing.T) {
+	s := &scan{entries: map[string]*osvEntry{
+		"GO-2026-0001": ranged("GO-2026-0001", "example.com/m", []map[string]string{{"introduced": "0", "fixed": "1.2.3"}}),
+	}}
+	b := &build{modules: map[string]string{}, replaced: map[string]string{}}
+	if got := mainModuleAdvisories(s, b); got != nil {
+		t.Fatalf("no main module path, expected no notes, got %v", got)
+	}
+}

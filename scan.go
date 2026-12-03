@@ -370,8 +370,32 @@ func buildPlan(s *scan, b *build, includeAll bool) *plan {
 	for id := range unfixable {
 		p.notes = append(p.notes, fmt.Sprintf("%s: no fixed version applies to this build; skipped", id))
 	}
+	p.notes = append(p.notes, mainModuleAdvisories(s, b)...)
 	sort.Strings(p.notes)
 	return p
+}
+
+// mainModuleAdvisories reports advisories whose affected module is the main
+// module itself. govulncheck never emits findings for the main module, so an
+// advisory against this very module would otherwise be invisible; a note is
+// the only honest output, since no version bump of a dependency fixes it.
+func mainModuleAdvisories(s *scan, b *build) []string {
+	if b.path == "" {
+		return nil
+	}
+	var ids []string
+	for id, e := range s.entries {
+		for _, a := range e.Affected {
+			if a.Package.Name == b.path {
+				ids = append(ids, fmt.Sprintf(
+					"%s: the main module itself is affected by this advisory; a dependency bump cannot fix it, release a new version of %s instead",
+					id, b.path))
+				break
+			}
+		}
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // affectedModule finds the module a finding belongs to and the version of it
