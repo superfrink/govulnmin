@@ -298,9 +298,14 @@ func TestScanVulnsExternalReportsFailure(t *testing.T) {
 
 func TestScanArgsWithLevel(t *testing.T) {
 	got := scanArgs("/tmp/mod", "module", []string{"./..."})
-	want := []string{"-json", "-scan", "module", "-C", "/tmp/mod", "./..."}
+	want := []string{"-json", "-scan", "module", "-C", "/tmp/mod"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Errorf("scanArgs = %q, want %q", got, want)
+		t.Errorf("scanArgs(module) = %q, want %q (a module scan takes no patterns)", got, want)
+	}
+	got = scanArgs("/tmp/mod", "package", []string{"./..."})
+	want = []string{"-json", "-scan", "package", "-C", "/tmp/mod", "./..."}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("scanArgs(package) = %q, want %q", got, want)
 	}
 	if got := scanArgs("", "", []string{"./x"}); strings.Join(got, " ") != "-json ./x" {
 		t.Errorf("scanArgs with no dir and no level = %q", got)

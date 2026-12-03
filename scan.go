@@ -189,6 +189,11 @@ func scanArgs(dir, level string, pkgs []string) []string {
 	if dir != "" {
 		args = append(args, "-C", dir)
 	}
+	// A module-level scan accepts no patterns and loads the module as a
+	// whole, so pkgs is dropped rather than handed to govulncheck.
+	if level == "module" {
+		return args
+	}
 	return append(args, pkgs...)
 }
 
