@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 — 2026-12-02
 
 - **New `-grace-days n` flag** skips the version bump for advisories published within the
   last n days. A fresh advisory is the one most likely to be retracted hours later, and its
