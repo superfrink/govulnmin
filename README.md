@@ -23,6 +23,7 @@ Fixes Go vulnerabilities with the smallest version bump that clears them, then r
 - [Run it on a schedule, read-only](#run-it-on-a-schedule-read-only)
 - [Limitations](#limitations)
 - [Build and test](#build-and-test)
+- [Releasing](#releasing)
 - [License](#license)
 
 ## What it does
@@ -47,7 +48,7 @@ go install github.com/superfrink/govulnmin@latest
 For CI, pin a version instead of floating:
 
 ```
-go install github.com/superfrink/govulnmin@v0.4.0
+go install github.com/superfrink/govulnmin@v0.4.1
 ```
 
 Or take a binary from [releases](https://github.com/superfrink/govulnmin/releases).
@@ -158,12 +159,14 @@ cosign verify-blob \
 sha256sum -c --ignore-missing checksums.txt
 
 # 3. Check which commit and workflow run built the file.
-gh attestation verify govulnmin_0.2.0_linux_amd64.tar.gz --repo superfrink/govulnmin
+gh attestation verify govulnmin_0.4.1_linux_amd64.tar.gz --repo superfrink/govulnmin
 ```
 
 Every archive ships with an SPDX bill of materials next to it (`<archive>.sbom.json`), listing govulnmin itself, the embedded scanner's dependencies, and the Go toolchain version it was built with. The SBOMs are listed in `checksums.txt`, so the signature in step 1 covers them too, and the provenance check in step 3 works on them the same way:
 
 Signing is keyless: cosign takes a short-lived certificate from Fulcio, issued to the workflow itself, and records the signing in the Rekor transparency log. That certificate cannot be produced by anything but a run of `.github/workflows/release.yml` in this repository on a `v*` tag, which is what ties the signature to the code: the attestation pins the commit SHA, `go version -m govulnmin` prints the same revision embedded in the binary, and the build is reproducible (`-trimpath`, commit timestamps), so a tag can be rebuilt and the hashes compared.
+
+Releases are immutable once published: GitHub freezes the tag and every asset, so the checksums in the signed list stay the checksums of the files everyone gets. Nobody, this repository included, can replace an asset after the fact. A release that turns out to be wrong is deleted and retracted in `go.mod` rather than re-uploaded, and the fix ships as the next version.
 
 ## What "smallest" means
 
@@ -256,6 +259,30 @@ suite therefore passes with no network, and the bump it applies is a real one.
 CI runs those on Go 1.26 and stable, cross-compiles linux/darwin/windows on amd64 and arm64, and validates `.goreleaser.yaml`. Pushing a `v*` tag builds the release binaries on a pinned Go patch, generates an SPDX SBOM per archive with syft, signs `checksums.txt` with cosign and attests the provenance of every upload.
 
 The workflows pin each action to a commit SHA (the tag is in the comment), and pin `goreleaser` and cosign to exact versions: those run before anything is verified, so what they do should not change without a commit. The scanner needs no pin of its own any more — it is a dependency in `go.mod`, so the version that scans is the version in the lockfile, and the `vulncheck` workflow runs `go run golang.org/x/vuln/cmd/govulncheck` at exactly that version to confirm the two agree.
+
+## Releasing
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. Its first step,
+`.github/scripts/check-release-tag.sh`, fails the run before anything is built
+if the tag:
+
+- is not strict semver — `v1.2.3`, optionally with a `-rc1` suffix;
+- points at a commit that is not on `main` (a side branch, or a commit that
+  only exists locally);
+- does not sort above the highest existing tag;
+- jumps the version — a new major, a skipped minor or patch, or a minor bump
+  that does not start at `.0`. `v0.50.0` when the last release was `v0.4.0` is
+  almost always a mistyped `v0.5.0`.
+
+A deliberate jump passes with `ALLOW_JUMPS=1` or a `Release-Jump: <reason>` line
+in the tagged commit, so the reason ends up recorded with the tag. The script
+reads tags and history and nothing else, so it runs under the workflow's
+read-only default.
+
+The check exists because releases are immutable: a published tag name cannot be
+reused, even after the release is deleted, so a typo is permanent in the tag
+order. Catching it before the build costs nothing; catching it afterwards costs
+a version number.
 
 ## License
 

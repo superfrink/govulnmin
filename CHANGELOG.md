@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.4.1 — 2026-12-03
+
+Nothing govulnmin does has changed: this release is the workflow, packaging and
+documentation around it, and it is the first one published as an immutable
+release.
+
+- **Releases are immutable.** GitHub freezes the tag and the assets once a
+  release is published, so the files a reader verifies stay the files that were
+  signed. GoReleaser already creates the release as a draft, uploads everything
+  and publishes last, which is the order immutability requires;
+  `release.preflight.fail_on_error` now aborts the run before the build when the
+  tag is already published and cannot be updated. A published tag name can no
+  longer be reused, so a release that turns out to be wrong is deleted and
+  retracted in `go.mod` instead of replaced, and the fix ships under the next
+  number.
+- **The release tag is checked before anything is built.**
+  `.github/scripts/check-release-tag.sh` rejects a tag that is not strict
+  semver, that does not point at a commit on `main`, that does not sort above
+  the highest existing tag, or that jumps the version (`v0.50.0` for `v0.5.0`,
+  a minor bump not starting at `.0`, a skipped patch). A deliberate jump passes
+  with `ALLOW_JUMPS=1` or a `Release-Jump: <reason>` line in the tagged commit.
+  It reads tags and history only, so the workflow's read-only default covers it.
+- **`SECURITY.md`.** Reports belong in a public issue; email is for the narrow
+  class that should not be public yet. No response-time commitment, and it says
+  what is in scope (the tool, not Go advisories).
+- CI: the release workflow moved its write scopes from the top of the file to
+  the one job that needs them, leaving a `contents: read` default. OpenSSF
+  Scorecard's Token-Permissions check now passes.
+
 ## v0.4.0 — 2026-12-02
 
 - **New `-grace-days n` flag** skips the version bump for advisories published within the
