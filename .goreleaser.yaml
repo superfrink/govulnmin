@@ -56,3 +56,12 @@ changelog:
       - '^docs:'
       - '^test:'
       - '^ci:'
+
+# Releases are immutable on GitHub: assets and the tag are frozen once the
+# release is published. GoReleaser creates the release as a draft, uploads
+# everything, then publishes it, which is the order immutability requires.
+# Fail the run before building if the tag is already published and cannot be
+# updated, rather than after a full build.
+release:
+  preflight:
+    fail_on_error: true

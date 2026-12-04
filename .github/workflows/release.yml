@@ -26,6 +26,13 @@ jobs:
           # goreleaser derives the version and the changelog from tags.
           fetch-depth: 0
 
+      # Check the tag before anything is built. Releases are immutable, so a
+      # published tag name can never be reused: a typo like v0.50.0 for v0.5.0
+      # would stay the newest release in version order forever. Reads tags and
+      # history only, so the read-only default is enough.
+      - name: check the release tag
+        run: .github/scripts/check-release-tag.sh
+
       # Pin the exact patch that builds the binaries, so a Go release cannot
       # change what a tag produces after the fact.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
