@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.2 — 2026-12-04
 
 - **The plan is made coherent before it is applied.** Minimal per module is not a
   set `go get` will accept: it pins every module named on its command line, so a
