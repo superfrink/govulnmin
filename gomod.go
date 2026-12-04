@@ -195,6 +195,30 @@ func (r *runner) output(name string, args ...string) (string, error) {
 	return sb.String(), nil
 }
 
+// outputEither is output for a command whose failure is information rather
+// than an error: go mod download -json reports a per-module problem in its
+// JSON and still names the go.mod file, so the stdout has to survive the exit
+// status.
+func (r *runner) outputEither(name string, args ...string) (string, error) {
+	var sb strings.Builder
+	cmd := exec.Command(name, args...)
+	cmd.Dir = r.dir
+	cmd.Stdout = &sb
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if r.verbose {
+		r.cmdline("%s %s", name, strings.Join(args, " "))
+	}
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return sb.String(), fmt.Errorf("%s: %s", err, firstLines(msg, 20))
+		}
+		return sb.String(), err
+	}
+	return sb.String(), nil
+}
+
 // run executes a command, streaming its output to the user's terminal.
 func (r *runner) run(name string, args ...string) error {
 	r.cmdline("%s %s", name, strings.Join(args, " "))

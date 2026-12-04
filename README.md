@@ -33,11 +33,12 @@ Fixes Go vulnerabilities with the smallest version bump that clears them, then r
    Advisories whose affected module is the main module itself are noted, not planned: a dependency bump
    cannot fix the module you are standing in, so the note names the advisory and says a release of your
    module is what clears it.
-3. Bumps the toolchain first with `go mod edit -toolchain`, then runs one `go get` for the modules and `go mod tidy`.
-4. Runs `go build` and `go test` over the same packages.
-5. Scans again. Anything that survives is listed, and the exit status is 1.
+3. Makes the plan coherent before touching anything: a planned version's own `go.mod` can require another planned module higher, and `go get` pins every module it is named at once, so a set the module graph would not choose is rejected outright. Each version is read from the module cache and the plan is raised to what the graph needs, with the reason printed next to it.
+4. Bumps the toolchain first with `go mod edit -toolchain`, then runs one `go get` for the modules and `go mod tidy`.
+5. Runs `go build` and `go test` over the same packages.
+6. Scans again. Anything that survives is listed, and the exit status is 1.
 
-With `-n` it stops after step 2: it prints the plan, changes nothing, and exits 1 if the plan is not empty. So a plain `govulnmin -n` is a vulnerability check you can put in CI.
+With `-n` it stops after step 3: it prints the plan, changes nothing, and exits 1 if the plan is not empty. So a plain `govulnmin -n` is a vulnerability check you can put in CI. A dry run reads the `go.mod` of each planned version to work out step 3, so it may download those modules' metadata even though it writes nothing.
 
 ## Install
 
@@ -179,6 +180,31 @@ An advisory can list several fix ranges, one per release branch:
 
 Only the range that contains your current version counts, so a build on Go 1.25 gets 1.26.11, not 1.27.4. The same applies to modules: x/text 0.3.0 gets the lowest release that clears *every* advisory for x/text, which can still be a big jump if several old advisories share one fix.
 
+### Smallest coherent set, not smallest per module
+
+Minimal per module is not always a set `go get` will accept. Every module named on a `go get` command line is pinned to the version given there, so a version that another planned version requires higher is not a smaller fix, it is a refusal that changes nothing:
+
+```
+$ go get golang.org/x/net@v0.62.0 golang.org/x/sys@v0.44.0
+ go: golang.org/x/net@v0.62.0 requires golang.org/x/sys@v0.49.0, not golang.org/x/sys@v0.44.0
+```
+
+So govulnmin reads each planned version's `go.mod` and raises whatever it requires, until nothing moves. The plan then shows the version that will actually be applied, and says why it is above the advisory minimum:
+
+```
+  golang.org/x/net   v0.48.0 -> v0.62.0  (GO-2026-4918, GO-2026-5025, GO-2026-5026 and 12 more)
+  golang.org/x/sys   v0.39.0 -> v0.49.0  (GO-2026-5024)
+                    raised from v0.44.0: required by golang.org/x/net v0.62.0
+  golang.org/x/text  v0.32.0 -> v0.43.0  (GO-2026-5970, GO-2026-6629)
+                    raised from v0.41.0: required by golang.org/x/net v0.62.0
+```
+
+A version never goes below its advisory minimum, and a requirement at or under it changes nothing. Only planned modules are considered: anything else is left to MVS, since `go get` is not pinning it.
+
+A planned version can also carry a `go` directive above this module's. `go get` raises the `go` directive to take it — which fails when `GOTOOLCHAIN` pins an older toolchain — so that case is printed as a note.
+
+If a planned version's `go.mod` cannot be read (an empty cache and `GOPROXY=off`, say), the plan is left as it was and a note says the check did not happen; `go get` then reports the conflict in its own words.
+
 Two cases are reported instead of applied:
 
 - **A new major version.** If the only fix is v3 of a module you use at v1, that is a code change and a module path change, not a bump. govulnmin skips it and says so. That covers every jump to v2 or later: from v2 on the major is part of the module path, so the old path cannot reach the new release at all. v0 and v1 are the exception — they share one module path, so `go get` would take a fix in v1.0.0 — but a major jump can change the API, so govulnmin still leaves it to you and names the `go get` to run.
@@ -226,6 +252,7 @@ Also not covered:
 - **`vendor/`.** govulnmin runs `go get` and `go mod tidy`, never `go mod vendor`. In a vendored repo the build after a bump fails with `inconsistent vendoring`; run `go mod vendor` and commit the result.
 - **`replace` directives.** govulnmin reads the *replacement's* version, since the replacement is what gets compiled. A replaced module is reported, never bumped: bumping the require line would not change what is built, so the note names the replacement and you edit the directive by hand.
 - **Code changes.** govulnmin moves versions. If an advisory needs a new major version, an API change, or work in your own code, it reports it and stops.
+- **A fix can land inside another advisory.** The plan is minimal, so a bump stops at the first release that clears the advisories the scan reported — which can be a release a newer advisory does not clear. The rescan catches it, lists it and exits 1; run govulnmin again to take the next bump. Nothing is applied twice in one run.
 - **One build configuration.** `go build ./...` and `go test ./...` run on the host platform, with no build tags, so platform-specific files and tag-gated code are not compiled. A bump can still break them.
 - **A toolchain newer than the one on `PATH`.** The scanner asks the `go` first on `PATH` which standard library version it is looking at, while loading packages honours `GOTOOLCHAIN`. When those differ — `GOTOOLCHAIN=go1.26.11` pinned while `PATH` holds an older `go` — the two disagree and loading fails with `cannot range over ... requires go1.23 or later`, pointing at standard library files. This is an upstream x/tools limitation; put the toolchain named by `GOTOOLCHAIN` first on `PATH` for the run, or drop the `GOTOOLCHAIN` pin.
 

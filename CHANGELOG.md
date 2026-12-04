@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- **The plan is made coherent before it is applied.** Minimal per module is not a
+  set `go get` will accept: it pins every module named on its command line, so a
+  planned version that another planned version requires higher makes it refuse
+  the whole command and change nothing (`golang.org/x/net@v0.62.0 requires
+  golang.org/x/sys@v0.49.0, not golang.org/x/sys@v0.44.0`). govulnmin now reads
+  the `go.mod` of each planned version out of the module cache and raises the
+  plan to a fixpoint, so one `go get` is enough. A raised version prints above
+  its module line as `raised from v0.44.0: required by golang.org/x/net
+  v0.62.0`, because a version above the advisory minimum the scan asked for is
+  the smallest one `go get` will take, not a bigger fix than requested. Only
+  planned modules can conflict with each other, so nothing else is considered.
+- A planned version whose `go` directive is above this module's is noted: `go
+  get` raises the `go` directive to take it, and cannot when `GOTOOLCHAIN` pins
+  an older toolchain.
+- An unreadable `go.mod` (empty cache, `GOPROXY=off`) is a note, not an error:
+  the plan is left as it was and `go get` reports the conflict itself.
+- A dry run now reads that metadata too, so `-n` prints the plan a real run
+  would apply; it may download module metadata but still writes nothing.
+- Documented in Limitations: a minimal bump can stop at a release that a newer
+  advisory does not clear. The rescan reports it and exits 1, and a second run
+  takes the next bump.
+
 ## v0.4.1 — 2026-12-03
 
 Nothing govulnmin does has changed: this release is the workflow, packaging and

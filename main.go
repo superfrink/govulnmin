@@ -170,6 +170,11 @@ func fix(r *runner, o options) (int, error) {
 	if o.noModules {
 		p.modules = nil
 	}
+	// The per-module minimums are not necessarily a set go get will accept: a
+	// planned version's own go.mod can require another planned module higher,
+	// and go get pins everything it is given. Make the plan coherent before
+	// printing it, so a dry run shows what a real run would do.
+	resolveVersions(p, goModMeta(r), b.goVer)
 
 	if p.findings == 0 {
 		if p.skipped > 0 {
@@ -310,9 +315,15 @@ func printPlan(p *plan) {
 	for _, m := range p.modules {
 		if m.from == "" { // no version known for the module
 			fmt.Fprintf(outW, "  %s  (unknown) -> %s  %s\n", m.module, m.to, osvList(m.osvs))
-			continue
+		} else {
+			fmt.Fprintf(outW, "  %s  %s -> %s  %s\n", m.module, m.from, m.to, osvList(m.osvs))
 		}
-		fmt.Fprintf(outW, "  %s  %s -> %s  %s\n", m.module, m.from, m.to, osvList(m.osvs))
+		if len(m.raisedBy) > 0 {
+			// A version above the advisory minimum is not a bigger fix than
+			// the scan asked for; it is the smallest one go get will accept.
+			fmt.Fprintf(outW, "             raised from %s: required by %s\n",
+				m.minTo, strings.Join(m.raisedBy, ", "))
+		}
 	}
 }
 

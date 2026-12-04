@@ -321,6 +321,10 @@ type modChange struct {
 	from   string
 	to     string
 	osvs   []string
+	// minTo is the advisory minimum, set only when resolveVersions had to
+	// raise to above it; raisedBy names the planned versions that forced it.
+	minTo    string
+	raisedBy []string
 }
 
 type toolchainChange struct {

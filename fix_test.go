@@ -19,11 +19,17 @@ import (
 // proxyModule adds one version of path to a file:// module proxy.
 func proxyModule(t *testing.T, proxy, path, ver, source string) {
 	t.Helper()
+	proxyModuleMod(t, proxy, path, ver, "module "+path+"\n\ngo 1.22\n", source)
+}
+
+// proxyModuleMod is proxyModule with a caller-supplied go.mod, which is how a
+// requirement on another module gets into the graph.
+func proxyModuleMod(t *testing.T, proxy, path, ver, gomod, source string) {
+	t.Helper()
 	dir := filepath.Join(proxy, filepath.FromSlash(path), "@v")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gomod := "module " + path + "\n\ngo 1.22\n"
 	write := func(name, content string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -33,13 +39,25 @@ func proxyModule(t *testing.T, proxy, path, ver, source string) {
 	write(ver+".info", `{"Version":"`+ver+`","Time":"2026-01-02T03:04:05Z"}`)
 	write(ver+".mod", gomod)
 
-	f, err := os.Create(filepath.Join(dir, ver+".zip"))
+	writeZip(t, filepath.Join(dir, ver+".zip"), path, ver, gomod, source)
+
+	list := filepath.Join(dir, "list")
+	existing, _ := os.ReadFile(list)
+	if err := os.WriteFile(list, append(existing, []byte(ver+"\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeZip writes the module zip a file:// proxy serves for one version.
+func writeZip(t *testing.T, name, path, ver, gomod, source string) {
+	t.Helper()
+	f, err := os.Create(name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	zw := zip.NewWriter(f)
-	for name, content := range map[string]string{"go.mod": gomod, "dep.go": source} {
-		w, err := zw.Create(path + "@" + ver + "/" + name)
+	for file, content := range map[string]string{"go.mod": gomod, "dep.go": source} {
+		w, err := zw.Create(path + "@" + ver + "/" + file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,12 +69,6 @@ func proxyModule(t *testing.T, proxy, path, ver, source string) {
 		t.Fatal(err)
 	}
 	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	list := filepath.Join(dir, "list")
-	existing, _ := os.ReadFile(list)
-	if err := os.WriteFile(list, append(existing, []byte(ver+"\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
