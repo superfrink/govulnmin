@@ -4,16 +4,22 @@ on:
   push:
     tags: ['v*']
 
-# id-token is what lets cosign and the attestation action get a short-lived
-# OIDC identity from GitHub instead of a long-lived signing key.
+# The default for the workflow is read-only. Scorecard's token-permissions
+# check wants it that way: a write scope declared at the top applies to every
+# job, including one that gains a step later and does not need it.
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    # Only this job writes, and only what it writes: the GitHub release, plus
+    # the OIDC token and attestation that cosign and the provenance step need
+    # for a short-lived identity instead of a long-lived signing key.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
