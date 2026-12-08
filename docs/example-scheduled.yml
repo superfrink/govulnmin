@@ -35,7 +35,7 @@ jobs:
       # Pin the version: a scheduled job should produce the same result
       # on the same code, so it must not float.
       - name: install govulnmin
-        run: go install github.com/superfrink/govulnmin@v0.4.2
+        run: go install github.com/superfrink/govulnmin@v0.4.3
 
       # -n plans and exits 1 if there is work to do, without changing
       # anything. Exit 2 (an error, not a finding) reads the same in the

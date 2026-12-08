@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.4.3 — 2026-12-08
+
+Nothing govulnmin does has changed: this release is the release workflow's toolchain pins.
+
+- The release workflow builds with Go 1.27.5 (was 1.27.4). Patch releases
+  include security fixes to the standard library, and a release binary is the
+  one artifact a user runs without re-scanning it themselves.
+- goreleaser is pinned to v2.20.5 (was v2.20.3). v2.20.4 fixes
+  [GHSA-9r5f-rcwj-xjr9](https://github.com/goreleaser/goreleaser/security/advisories/GHSA-9r5f-rcwj-xjr9):
+  a Docker v2 build whose args carry templated secrets logged them unredacted
+  at error level when the build failed. govulnmin builds no Docker images, so
+  the exposure is the release workflow's, not this repo's data, but the pin is
+  a one-line change either way.
+
 ## v0.4.2 — 2026-12-04
 
 - **The plan is made coherent before it is applied.** Minimal per module is not a
