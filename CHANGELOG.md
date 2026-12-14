@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.4 — 2026-12-14
+
+Nothing govulnmin does has changed: this release is the release workflow's toolchain pins and the scanner dependency.
+
+- goreleaser is pinned to v2.20.6 (was v2.20.5).
+- The scanner dependency golang.org/x/vuln moves to v1.11.0 (was v1.10.0). The
+  only commit between the two tags updates x/ dependencies to their latest
+  tagged versions, so the scan logic is unchanged.
+
 ## v0.4.3 — 2026-12-08
 
 Nothing govulnmin does has changed: this release is the release workflow's toolchain pins.
