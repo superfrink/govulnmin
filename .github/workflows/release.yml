@@ -12,6 +12,12 @@ permissions:
 
 jobs:
   goreleaser:
+    # The release environment requires a human reviewer (Settings ->
+    # Environments -> release, required reviewers: Chad; deployment branches:
+    # main and v* tags). The job pauses here after the tag is pushed and only
+    # receives its write scopes and OIDC token once a person approves the run.
+    # The tag push alone is therefore a request to release, not a release.
+    environment: release
     runs-on: ubuntu-latest
     # Only this job writes, and only what it writes: the GitHub release, plus
     # the OIDC token and attestation that cosign and the provenance step need
