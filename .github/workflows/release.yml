@@ -50,7 +50,7 @@ jobs:
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: 'v3.1.6'
+          cosign-release: 'v3.1.7'
 
       # GoReleaser shells out to syft for the SBOM step but does not download
       # it, so install it here. Pinned like every other action.
